@@ -745,28 +745,29 @@ function renderCard(task) {
   const expanded = expandedSubtasks.has(task.id);
   const selected = selectedTaskIds.has(task.id);
   const colorClass = task.color ? 'color-' + task.color : '';
+  const chatActive = chatContext?.type === 'task' && chatContext.taskId === task.id && chatPanelMode !== 'closed';
   const flatSubs = [];
   walkSubtasks(subs, (s, depth) => flatSubs.push({ s, depth }));
-
   const subList = total ? `
     <div class="card-subtasks ${expanded ? 'open' : ''}" data-subs-for="${task.id}">
-      ${flatSubs.map(({ s, depth }) => `
+      ${flatSubs.map(({ s, depth }) => {
+        const subAssignees = getTaskAssigneeIds(s).map(id => getUser(id)).filter(u => u && u.name);
+        return `
         <div class="card-subtask ${s.done ? 'done' : ''}" data-sub-id="${s.id}" style="padding-left:${6 + depth * 14}px">
           <input type="checkbox" class="card-sub-check" data-task-id="${task.id}" data-sub-id="${s.id}" ${s.done ? 'checked' : ''} />
           <span class="card-sub-title">${escapeHtml(s.title)}</span>
-          <button type="button" class="sub-settings-btn" data-sub-id="${s.id}" data-task-id="${task.id}" title="Настройки подзадачи">⚙️</button>
-        </div>
-      `).join('')}
+          ${subAssignees.length ? `<span class="avatar-stack mini">${subAssignees.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
+          <button type="button" class="card-sub-settings" data-task-id="${task.id}" data-sub-id="${s.id}" title="Настройки подзадачи">⚙</button>
+        </div>`;
+      }).join('')}
     </div>` : '';
 
   return `
-    <div class="card ${expanded ? 'has-open-subs' : ''} ${selected ? 'selected' : ''} ${colorClass}" draggable="true" data-task-id="${task.id}">
+    <div class="card ${expanded ? 'has-open-subs' : ''} ${selected ? 'selected' : ''} ${colorClass} ${chatActive ? 'chat-active' : ''}" draggable="true" data-task-id="${task.id}">
       <input type="checkbox" class="card-check" data-select-task="${task.id}" ${selected ? 'checked' : ''} title="Выбрать" />
+      <button type="button" class="card-settings" data-open-task="${task.id}" title="Настройки задачи">⚙</button>
       <div class="card-main">
-        <div class="card-title-row">
-          <div class="card-title">${escapeHtml(task.title)}</div>
-          <button type="button" class="card-settings-btn" data-edit-task="${task.id}" title="Редактор задачи">⋮</button>
-        </div>
+        <div class="card-title">${escapeHtml(task.title)}</div>
         <div class="card-meta">
           ${assignees.length ? `<span class="avatar-stack">${assignees.slice(0,4).map(a => avatarHtml(a)).join('')}${assignees.length > 4 ? `<span class="sticker">+${assignees.length-4}</span>` : ''}</span>` : ''}
           ${task.deadline ? `<span class="sticker deadline">📅 ${formatDate(task.deadline)}</span>` : ''}
@@ -818,6 +819,22 @@ function avatarHtml(user, sizeClass) {
 
 let draggedTaskId = null;
 
+function setupDragAndDrop() {
+  document.querySelectorAll('.card').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      if (e.target.closest('.card-subtasks, .subtasks-toggle, .card-sub-check, .card-settings, .card-sub-settings, .card-check')) {
+        e.preventDefault();
+        return;
+      }
+      draggedTaskId = card.dataset.taskId;
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      draggedTaskId = null;
+      document.querySelectorAll('.column-cards').forEach(z => z.classList.remove('drag-over'));
+    });
     card.addEventListener('click', (e) => {
       if (e.target.closest('.subtasks-toggle')) {
         e.stopPropagation();
@@ -827,16 +844,15 @@ let draggedTaskId = null;
         renderBoard();
         return;
       }
-      if (e.target.closest('.card-settings-btn')) {
+      if (e.target.closest('.card-settings')) {
         e.stopPropagation();
-        openTask(e.target.closest('.card-settings-btn').dataset.editTask);
+        openTask(e.target.closest('.card-settings').dataset.openTask);
         return;
       }
-      if (e.target.closest('.sub-settings-btn')) {
+      if (e.target.closest('.card-sub-settings')) {
         e.stopPropagation();
-        const subId = e.target.closest('.sub-settings-btn').dataset.subId;
-        const taskId = e.target.closest('.sub-settings-btn').dataset.taskId;
-        openSubtaskSettings(taskId, subId);
+        const btn = e.target.closest('.card-sub-settings');
+        openSubtaskEditor(btn.dataset.taskId, btn.dataset.subId);
         return;
       }
       if (e.target.closest('.card-sub-check')) {
@@ -846,12 +862,12 @@ let draggedTaskId = null;
         const subId = cb.dataset.subId;
         const found = findTask(taskId);
         if (!found) return;
-        const sub = (found.task.subtasks || []).find(s => s.id === subId);
-        if (!sub) return;
-        sub.done = cb.checked;
+        const foundSub = findSubtask(found.task.subtasks, subId);
+        if (!foundSub) return;
+        foundSub.sub.done = cb.checked;
         saveState();
         renderBoard();
-        persistSubtask(sub, taskId);
+        persistSubtask(foundSub.sub, taskId);
         return;
       }
       if (e.target.closest('.card-check')) {
@@ -867,7 +883,7 @@ let draggedTaskId = null;
         e.stopPropagation();
         return;
       }
-      // По умолчанию клик по карточке открывает ЧАТ, а не редактор
+      // Клик по карточке — только чат, без редактора
       openTaskChatPanel(card.dataset.taskId);
     });
   });
@@ -894,43 +910,73 @@ function moveTask(taskId, targetColId) {
   saveState(); render(); persistTask(task, targetColId);
 }
 
-function openSubtaskSettings(taskId, subId) {
+
+let currentSubtaskEdit = null; // { taskId, subId }
+
+function getSubAssigneeIds(sub) {
+  if (!sub) return [];
+  if (Array.isArray(sub.assigneeIds) && sub.assigneeIds.length) return sub.assigneeIds.filter(Boolean);
+  if (sub.assigneeId) return [sub.assigneeId];
+  return [];
+}
+
+function openSubtaskEditor(taskId, subId) {
   const found = findTask(taskId);
   if (!found) return;
-  const foundSub = findSubtask(found.task.subtasks, subId);
-  if (!foundSub) return;
-  const sub = foundSub.sub;
-
-  // Простое модальное окно через prompt для исполнителей
-  // (если хотите красивое окно — можно сделать отдельный HTML-модал)
-  const currentAssignees = (sub.assigneeIds || []).map(id => getUser(id)?.name).join(', ');
-  
-  // Выбор исполнителей
-  const usersList = state.users.map((u, i) => `${i + 1}. ${u.name}`).join('\n');
-  const answer = prompt(
-    `Настройки подзадачи: ${sub.title}\n\nТекущие исполнители: ${currentAssignees || 'нет'}\n\nВведите номера исполнителей через запятую (или оставьте пустым, чтобы снять всех):\n\n${usersList}`
-  );
-  
-  if (answer === null) return; // отмена
-  
-  if (answer.trim() === '') {
-    sub.assigneeIds = [];
-  } else {
-    const indices = answer.split(',').map(s => parseInt(s.trim()) - 1).filter(i => !isNaN(i) && state.users[i]);
-    sub.assigneeIds = indices.map(i => state.users[i].id);
+  const fs = findSubtask(found.task.subtasks, subId);
+  if (!fs) return;
+  currentSubtaskEdit = { taskId, subId };
+  const sub = fs.sub;
+  const modal = document.getElementById('subtaskModal');
+  if (!modal) return;
+  document.getElementById('subtaskTitle').value = sub.title || '';
+  document.getElementById('subtaskDeadline').value = sub.deadline || '';
+  document.getElementById('subtaskPriority').value = sub.priority || 'normal';
+  document.getElementById('subtaskDone').checked = !!sub.done;
+  const box = document.getElementById('subtaskAssigneeList');
+  const selected = new Set(getSubAssigneeIds(sub));
+  if (box) {
+    box.innerHTML = (state.users || []).map(u => `
+      <label class="assignee-option">
+        <input type="checkbox" value="${u.id}" ${selected.has(u.id) ? 'checked' : ''} />
+        ${avatarHtml(u)}
+        <span class="nm">${escapeHtml(u.name)}</span>
+      </label>
+    `).join('') || '<div style="color:var(--text-muted);font-size:13px">Нет сотрудников</div>';
   }
-  
+  modal.classList.add('open');
+}
+
+function closeSubtaskEditor() {
+  document.getElementById('subtaskModal')?.classList.remove('open');
+  currentSubtaskEdit = null;
+}
+
+function saveSubtaskEditor() {
+  if (!currentSubtaskEdit) return;
+  const { taskId, subId } = currentSubtaskEdit;
+  const found = findTask(taskId);
+  if (!found) return;
+  const fs = findSubtask(found.task.subtasks, subId);
+  if (!fs) return;
+  const sub = fs.sub;
+  sub.title = document.getElementById('subtaskTitle').value.trim() || sub.title;
+  sub.deadline = document.getElementById('subtaskDeadline').value || '';
+  sub.priority = document.getElementById('subtaskPriority').value || 'normal';
+  sub.done = document.getElementById('subtaskDone').checked;
+  const box = document.getElementById('subtaskAssigneeList');
+  const ids = box ? Array.from(box.querySelectorAll('input[type="checkbox"]:checked')).map(el => el.value) : [];
+  sub.assigneeIds = ids;
+  sub.assigneeId = ids[0] || null;
+  logActivity(found.task, 'Подзадача обновлена: ' + sub.title);
   saveState();
   renderBoard();
-  // Если подзадача в облаке, сохраняем её
+  if (currentTaskId === taskId) renderSubtasks(found.task);
   persistSubtask(sub, taskId);
-  
-  // Обновляем редактор, если он открыт
-  if (currentTaskId === taskId) {
-    const task = found.task;
-    renderSubtasks(task);
-  }
+  persistTask(found.task, found.column.id);
+  closeSubtaskEditor();
 }
+
 
 function openTask(taskId) {
   const found = findTask(taskId);
@@ -1058,14 +1104,19 @@ function renderSubtasks(task) {
   if (prog) prog.textContent = total ? '(' + done + '/' + total + ')' : '';
 
   function rows(subs, depth) {
-    return (subs || []).map(s => `
+    return (subs || []).map(s => {
+      const subA = getSubAssigneeIds(s).map(id => getUser(id)).filter(u => u && u.name);
+      return `
       <div class="subtask-item ${s.done ? 'done' : ''}" style="padding-left:${depth * 18}px">
         <input type="checkbox" data-id="${s.id}" ${s.done ? 'checked' : ''} />
         <span style="flex:1">${escapeHtml(s.title)}</span>
+        ${subA.length ? `<span class="avatar-stack mini">${subA.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
+        <button type="button" class="subtask-settings-btn" data-sub-id="${s.id}" title="Настройки">⚙</button>
         <button type="button" class="subtask-add-child" data-parent="${s.id}" title="Вложенная">+</button>
       </div>
       ${s.children && s.children.length ? rows(s.children, depth + 1) : ''}
-    `).join('');
+    `;
+    }).join('');
   }
   list.innerHTML = rows(task.subtasks, 0) || '<div style="color:var(--text-muted);font-size:12px">Нет пунктов чек-листа</div>';
 
@@ -1088,7 +1139,7 @@ function renderSubtasks(task) {
       const found = findSubtask(task.subtasks, btn.dataset.parent);
       if (!found) return;
       if (!found.sub.children) found.sub.children = [];
-      const sub = { id: uid(), title: title.trim(), done: false, children: [] };
+      const sub = { id: uid(), title: title.trim(), done: false, children: [], assigneeIds: [] };
       found.sub.children.push(sub);
       saveState();
       renderSubtasks(task);
@@ -1096,7 +1147,11 @@ function renderSubtasks(task) {
       persistSubtask(sub, task.id);
     });
   });
+  list.querySelectorAll('.subtask-settings-btn').forEach(btn => {
+    btn.addEventListener('click', () => openSubtaskEditor(task.id, btn.dataset.subId));
+  });
 }
+
 
 function renderAttachments(task) {
   if (!task.attachments) task.attachments = [];
@@ -1521,7 +1576,8 @@ document.getElementById('taskModal').addEventListener('click', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (document.getElementById('taskModal').classList.contains('open')) closeModal();
+    if (document.getElementById('subtaskModal')?.classList.contains('open')) closeSubtaskEditor();
+    else if (document.getElementById('taskModal').classList.contains('open')) closeModal();
     else if (document.getElementById('inviteModal').classList.contains('open')) document.getElementById('inviteModal').classList.remove('open');
     else if (document.getElementById('companyModal')?.classList.contains('open')) closeCompanyModal();
     else if (chatPanelMode === 'open') minimizeChatPanel();
@@ -1551,7 +1607,7 @@ document.getElementById('btnAddSubtask').addEventListener('click', async () => {
   const found = findTask(currentTaskId);
   if (found) {
     if (!found.task.subtasks) found.task.subtasks = [];
-    const sub = { id: uid(), title, done: false, children: [] };
+    const sub = { id: uid(), title, done: false, children: [], assigneeIds: [] };
     found.task.subtasks.push(sub);
     input.value = '';
     saveState(); renderSubtasks(found.task); render();
@@ -2779,7 +2835,7 @@ function renderMyDay() {
     (mine.length ? block('Просрочено', overdue) + block('Сегодня', todayList) + block('Без срока / позже', later)
       : '<div style="color:var(--text-muted)">Нет назначенных вам задач</div>');
   box.querySelectorAll('.myday-item').forEach(el => {
-    el.addEventListener('click', () => openTask(el.dataset.id));
+    el.addEventListener('click', () => openTaskChatPanel(el.dataset.id));
   });
 }
 
@@ -2804,7 +2860,7 @@ function renderCalendar() {
   }
   html += '</div>';
   box.innerHTML = html;
-  box.querySelectorAll('.cal-task').forEach(el => el.addEventListener('click', () => openTask(el.dataset.id)));
+  box.querySelectorAll('.cal-task').forEach(el => el.addEventListener('click', () => openTaskChatPanel(el.dataset.id)));
 }
 
 function renderGanttView() {
@@ -2841,7 +2897,7 @@ function renderGanttView() {
         </div>
       </div>`;
     }).join('') + '</div>';
-  box.querySelectorAll('.tl-row').forEach(el => el.addEventListener('click', () => openTask(el.dataset.id)));
+  box.querySelectorAll('.tl-row').forEach(el => el.addEventListener('click', () => openTaskChatPanel(el.dataset.id)));
 }
 
 document.querySelectorAll('.view-tab').forEach(tab => {
@@ -3112,6 +3168,13 @@ document.getElementById('chatMinimized')?.addEventListener('click', () => expand
 document.getElementById('btnGeneralChat')?.addEventListener('click', () => openGeneralChat());
 document.getElementById('btnPersonalChats')?.addEventListener('click', () => {
   alert('Личные чаты — в следующей версии. Пока доступны общий чат и чат задачи.');
+});
+
+
+document.getElementById('btnSaveSubtask')?.addEventListener('click', saveSubtaskEditor);
+document.getElementById('closeSubtaskModal')?.addEventListener('click', closeSubtaskEditor);
+document.getElementById('subtaskModal')?.addEventListener('click', (e) => {
+  if (e.target === document.getElementById('subtaskModal')) closeSubtaskEditor();
 });
 
 const btnOpenTaskChat = document.getElementById('btnOpenTaskChat');
