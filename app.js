@@ -135,7 +135,7 @@ let state = (typeof USE_SUPABASE !== 'undefined' && USE_SUPABASE)
   ? normalizeState({ company: { id: null, name: 'Моя компания' }, users: [], projects: [], currentProjectId: null, currentBoardId: null, currentUserId: null }) 
   : loadState();
 let searchQuery = '';
-let boardFilter = { assigneeId: '', priority: '', department: '' };
+let boardFilter = { assigneeId: '', priority: '', department: '', mine: false };
 let currentView = 'board';
 const selectedTaskIds = new Set();
 let activeTimer = null; // { taskId, startedAt }
@@ -211,6 +211,58 @@ function taskTimeTotal(task) {
 
 function ensureChatState() {
   if (!state.generalChat) state.generalChat = [];
+}
+
+
+function showLoader(text) {
+  const el = document.getElementById('globalLoader');
+  const t = document.getElementById('globalLoaderText');
+  if (t) t.textContent = text || 'Загрузка…';
+  if (el) el.style.display = 'flex';
+}
+function hideLoader() {
+  const el = document.getElementById('globalLoader');
+  if (el) el.style.display = 'none';
+}
+
+function showToast({ title, text, type, taskId }) {
+  const stack = document.getElementById('toastStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || '');
+  el.innerHTML = `<div class="toast-title">${escapeHtml(title || 'Уведомление')}</div>
+    <div class="toast-text">${escapeHtml(text || '')}</div>`;
+  el.addEventListener('click', () => {
+    el.remove();
+    if (taskId) openTaskChatPanel(taskId);
+  });
+  stack.appendChild(el);
+  setTimeout(() => { el.remove(); }, 6000);
+}
+
+function playNotifySound() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = 880;
+    g.gain.value = 0.04;
+    o.connect(g); g.connect(ctx.destination);
+    o.start();
+    setTimeout(() => { o.frequency.value = 1175; }, 80);
+    setTimeout(() => { o.stop(); ctx.close(); }, 220);
+  } catch (_) {}
+}
+
+function isOverdueDate(iso) {
+  if (!iso) return false;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  d.setHours(0, 0, 0, 0);
+  return d < today;
 }
 
 function saveState() {
@@ -681,6 +733,9 @@ function renderBoard() {
     }
     // видимость по роли
     tasks = tasks.filter(t => canViewTask(t));
+    if (boardFilter.mine) {
+      tasks = tasks.filter(t => getTaskAssigneeIds(t).includes(state.currentUserId));
+    }
     if (boardFilter.assigneeId) {
       tasks = tasks.filter(t => getTaskAssigneeIds(t).includes(boardFilter.assigneeId));
     }
@@ -756,6 +811,7 @@ function renderCard(task) {
   const expanded = expandedSubtasks.has(task.id);
   const selected = selectedTaskIds.has(task.id);
   const colorClass = task.color ? 'color-' + task.color : '';
+  const overdue = isOverdueDate(task.deadline);
   const chatActive = chatContext?.type === 'task' && chatContext.taskId === task.id && chatPanelMode !== 'closed';
   const flatSubs = [];
   walkSubtasks(subs, (s, depth) => flatSubs.push({ s, depth }));
@@ -767,7 +823,7 @@ function renderCard(task) {
         <div class="card-subtask ${s.done ? 'done' : ''}" data-sub-id="${s.id}" style="padding-left:${6 + depth * 14}px">
           <input type="checkbox" class="card-sub-check" data-task-id="${task.id}" data-sub-id="${s.id}" ${s.done ? 'checked' : ''} />
           <span class="card-sub-title">${escapeHtml(s.title)}</span>
-          ${s.deadline ? `<span class="sticker deadline sub-deadline">📅 ${formatDate(s.deadline)}</span>` : ''}
+          ${s.deadline ? `<span class="sticker deadline sub-deadline ${isOverdueDate(s.deadline) ? 'overdue' : ''}">📅 ${formatDate(s.deadline)}</span>` : ''}
           ${subAssignees.length ? `<span class="avatar-stack mini">${subAssignees.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
           <button type="button" class="card-sub-settings" data-task-id="${task.id}" data-sub-id="${s.id}" title="Настройки подзадачи">⚙</button>
         </div>`;
@@ -775,14 +831,14 @@ function renderCard(task) {
     </div>` : '';
 
   return `
-    <div class="card ${expanded ? 'has-open-subs' : ''} ${selected ? 'selected' : ''} ${colorClass} ${chatActive ? 'chat-active' : ''}" draggable="true" data-task-id="${task.id}">
+    <div class="card ${expanded ? 'has-open-subs' : ''} ${selected ? 'selected' : ''} ${colorClass} ${chatActive ? 'chat-active' : ''} ${overdue ? 'overdue' : ''}" draggable="true" data-task-id="${task.id}">
       <input type="checkbox" class="card-check" data-select-task="${task.id}" ${selected ? 'checked' : ''} title="Выбрать" />
       <button type="button" class="card-settings" data-open-task="${task.id}" title="Настройки задачи">⚙</button>
       <div class="card-main">
-        <div class="card-title">${escapeHtml(task.title)}</div>
+        <div class="card-title">${overdue ? '<span class="overdue-dot" title="Просрочено"></span>' : ''}${escapeHtml(task.title)}</div>
         <div class="card-meta">
           ${assignees.length ? `<span class="avatar-stack">${assignees.slice(0,4).map(a => avatarHtml(a)).join('')}${assignees.length > 4 ? `<span class="sticker">+${assignees.length-4}</span>` : ''}</span>` : ''}
-          ${task.deadline ? `<span class="sticker deadline">📅 ${formatDate(task.deadline)}</span>` : ''}
+          ${task.deadline ? `<span class="sticker deadline ${overdue ? 'overdue' : ''}">📅 ${formatDate(task.deadline)}${overdue ? ' · просрочено' : ''}</span>` : ''}
           ${priorityLabel ? `<span class="sticker ${priorityClass}">${priorityLabel}</span>` : ''}
           ${stickers.map(t => `<span class="sticker" style="background:var(--primary-soft);color:var(--primary)">${escapeHtml(t)}</span>`).join('')}
           ${filesCount ? `<span class="sticker">📎 ${filesCount}</span>` : ''}
@@ -2009,6 +2065,51 @@ function toggleNotifDropdown() {
   if (!open) renderNotificationBell();
 }
 
+
+let realtimeChannel = null;
+function setupRealtime() {
+  if (!isCloudMode || !supabase || realtimeChannel) return;
+  try {
+    realtimeChannel = supabase
+      .channel('worktrek-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, async () => {
+        console.log('[YouGile] realtime tasks change');
+        try {
+          await loadFromCloud();
+          render();
+        } catch (e) { console.warn(e); }
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'columns' }, async () => {
+        try { await loadFromCloud(); render(); } catch (e) { console.warn(e); }
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications' }, payload => {
+        const row = payload.new;
+        if (!row || row.user_id !== state.currentUserId) return;
+        const item = {
+          id: row.id,
+          type: row.type || 'info',
+          title: row.title || 'Уведомление',
+          text: row.body || '',
+          taskId: row.task_id || null,
+          read: !!row.read,
+          time: new Date().toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+          ts: Date.now()
+        };
+        const list = getUserNotifications(state.currentUserId);
+        if (!list.some(x => x.id === item.id)) {
+          list.unshift(item);
+          setUserNotifications(state.currentUserId, list);
+        }
+        renderNotificationBell();
+        playNotifySound();
+        showToast({ title: item.title, text: item.text, type: item.type, taskId: item.taskId });
+      })
+      .subscribe((status) => console.log('[YouGile] realtime', status));
+  } catch (e) {
+    console.warn('[YouGile] realtime setup', e);
+  }
+}
+
 async function notifyTask({ type, userId, taskTitle, message, taskId }) {
   if (!userId || userId === state.currentUserId) return;
   const user = getUser(userId);
@@ -2454,7 +2555,9 @@ async function onCloudReady() {
     try { render(); } catch (e) { console.error('[YouGile] render after login', e); }
     try { await loadNotificationsFromCloud(); } catch (e) { console.warn(e); }
     cloudReadyDone = true;
+    hideLoader();
     console.log('[YouGile] onCloudReady done');
+    setupRealtime();
   } finally {
     cloudReadyLock = false;
   }
@@ -2817,6 +2920,7 @@ document.getElementById('closeTemplatesModal')?.addEventListener('click', () => 
 
 async function initApp() {
   console.log('[YouGile] initApp start');
+  showLoader('Подключение…');
   try {
     supabase = typeof getSupabase === 'function' ? getSupabase() : null;
     isCloudMode = !!(typeof USE_SUPABASE !== 'undefined' && USE_SUPABASE && supabase);
@@ -2828,12 +2932,11 @@ async function initApp() {
   console.log('[YouGile] isCloudMode =', isCloudMode);
 
   if (!isCloudMode) {
+    hideLoader();
     if (typeof USE_SUPABASE !== 'undefined' && USE_SUPABASE) {
-      // облако запрошено, но клиент не создался — показываем auth с ошибкой
       showAuth();
       setAuthError('Не удалось подключить Supabase. Проверьте интернет и что открыто через http://localhost (не file://).');
     } else {
-      // локальный режим
       hideAuth();
       render();
       console.log('[YouGile] Локальный режим');
@@ -2846,8 +2949,10 @@ async function initApp() {
 
   if (session) {
     cloudUser = session.user;
+    showLoader('Загрузка данных…');
     await onCloudReady();
   } else {
+    hideLoader();
     showAuth();
   }
 
@@ -2974,6 +3079,7 @@ async function handleAuthSubmit() {
   };
   setBusy(true);
   setAuthError(null);
+  showLoader(authMode === 'register' ? 'Регистрация…' : 'Вход…');
 
   try {
     if (!supabase) {
@@ -3029,6 +3135,8 @@ async function handleAuthSubmit() {
     setAuthError('Ошибка входа: ' + (e && e.message ? e.message : e));
   } finally {
     setBusy(false);
+    // loader скроется в onCloudReady или останется если ошибка
+    if (!cloudReadyDone) hideLoader();
   }
 }
 
@@ -3111,7 +3219,7 @@ function renderMyDay() {
   function block(title, items) {
     if (!items.length) return '';
     return `<div class="myday-section"><h3>${title} (${items.length})</h3>${items.map(({ task, column }) =>
-      `<div class="myday-item" data-id="${task.id}">
+      `<div class="myday-item ${isOverdueDate(task.deadline) ? 'overdue' : ''}" data-id="${task.id}">
         <strong>${escapeHtml(task.title)}</strong>
         <div style="font-size:12px;color:var(--text-muted);margin-top:4px">${escapeHtml(column.title)}${task.deadline ? ' · ' + formatDate(task.deadline) : ''}</div>
       </div>`
@@ -3405,7 +3513,9 @@ if (filterPriority) {
 const btnClearFilters = document.getElementById('btnClearFilters');
 if (btnClearFilters) {
   btnClearFilters.addEventListener('click', () => {
-    boardFilter = { assigneeId: '', priority: '', department: '' };
+    boardFilter = { assigneeId: '', priority: '', department: '', mine: false };
+    const bm = document.getElementById('btnFilterMine');
+    if (bm) bm.classList.remove('active');
     searchQuery = '';
     const si = document.getElementById('searchInput');
     if (si) si.value = '';
