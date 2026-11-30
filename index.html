@@ -51,6 +51,7 @@
         </div>
       </div>
       <button type="button" class="btn-company-settings" id="btnCompanySettings">⚙ Моя компания</button>
+      <button type="button" class="btn-company-settings" id="btnAppearance">🎨 Оформление</button>
 
       <div class="sidebar-section">
         <div class="section-title">Проекты</div>
@@ -115,11 +116,13 @@
               <option value="normal">Обычный</option>
             </select>
             <button type="button" class="btn-icon-sm filter-mine" id="btnFilterMine" title="Только мои задачи">👤 Мои</button>
+            <button type="button" class="btn-icon-sm filter-overdue" id="btnFilterOverdue" title="Только просроченные">⏰ Просрочено</button>
             <button type="button" class="btn-icon-sm" id="btnClearFilters" title="Сбросить фильтры">✕</button>
           </div>
           <div class="search-box">
             <input type="text" id="searchInput" placeholder="Поиск задач..." />
           </div>
+          <button type="button" class="btn" id="btnExportExcel" title="Экспорт задач в Excel/CSV">⬇ Excel</button>
           <button type="button" class="btn" id="btnTimeline" title="Диаграмма задач">📊 Диаграмма</button>
           <div class="notif-wrap">
             <button type="button" class="btn-icon-sm notif-bell" id="btnNotifications" title="Уведомления">
@@ -308,6 +311,49 @@
     </div>
 
         
+    <!-- Appearance Modal -->
+    <div class="modal-overlay" id="appearanceModal">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 style="margin:0;font-size:16px">Оформление</h3>
+          <button class="btn-close" id="closeAppearanceModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="meta-item" style="margin-bottom:16px">
+            <label>Тема</label>
+            <div class="theme-options" id="themeOptions">
+              <button type="button" class="theme-opt" data-theme="light">☀ Светлая</button>
+              <button type="button" class="theme-opt" data-theme="dark">🌙 Тёмная</button>
+              <button type="button" class="theme-opt" data-theme="soft">🌤 Мягкая</button>
+            </div>
+          </div>
+          <div class="meta-item">
+            <label>Обои рабочей области</label>
+            <div class="wall-options" id="wallOptions">
+              <button type="button" class="wall-opt" data-wall="none" title="Без обоев"><span>Нет</span></button>
+              <button type="button" class="wall-opt wall-a" data-wall="gradient-blue" title="Синий градиент"></button>
+              <button type="button" class="wall-opt wall-b" data-wall="gradient-mint" title="Мята"></button>
+              <button type="button" class="wall-opt wall-c" data-wall="gradient-sunset" title="Закат"></button>
+              <button type="button" class="wall-opt wall-d" data-wall="dots" title="Точки"></button>
+              <button type="button" class="wall-opt wall-e" data-wall="mesh" title="Сетка"></button>
+              <button type="button" class="wall-opt wall-custom" data-wall="custom" title="Свои обои"><span>Свои</span></button>
+            </div>
+            <div id="customWallBox" style="margin-top:10px;display:none">
+              <input type="text" id="customWallUrl" class="form-input" placeholder="https://… ссылка на картинку" />
+              <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+                <label class="btn" style="cursor:pointer;margin:0">
+                  Файл…
+                  <input type="file" id="customWallFile" accept="image/*" hidden />
+                </label>
+                <button type="button" class="btn primary" id="btnApplyCustomWall">Применить</button>
+              </div>
+            </div>
+          </div>
+          <p style="font-size:12px;color:var(--text-muted);margin:16px 0 0">Настройки сохраняются в этом браузере.</p>
+        </div>
+      </div>
+    </div>
+
     <!-- Subtask Editor Modal -->
     <div class="modal-overlay" id="subtaskModal">
       <div class="modal modal-sm">
