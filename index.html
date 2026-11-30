@@ -286,7 +286,47 @@
       </div>
     </div>
 
-        <!-- Invite User Modal -->
+        
+    <!-- Subtask Editor Modal -->
+    <div class="modal-overlay" id="subtaskModal">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 style="margin:0;font-size:16px">Подзадача</h3>
+          <button class="btn-close" id="closeSubtaskModal">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="meta-item" style="margin-bottom:12px">
+            <label>Название</label>
+            <input type="text" id="subtaskTitle" class="form-input" />
+          </div>
+          <div class="meta-item" style="margin-bottom:12px">
+            <label>Исполнители</label>
+            <div id="subtaskAssigneeList" class="assignee-picker"></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+            <div class="meta-item">
+              <label>Срок</label>
+              <input type="date" id="subtaskDeadline" class="form-input" />
+            </div>
+            <div class="meta-item">
+              <label>Приоритет</label>
+              <select id="subtaskPriority" class="form-input">
+                <option value="normal">Обычный</option>
+                <option value="high">Высокий</option>
+                <option value="urgent">Срочный</option>
+              </select>
+            </div>
+          </div>
+          <label class="assignee-option" style="margin-bottom:16px">
+            <input type="checkbox" id="subtaskDone" />
+            <span class="nm">Выполнено</span>
+          </label>
+          <button type="button" class="btn primary" id="btnSaveSubtask" style="width:100%">Сохранить</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Invite User Modal -->
     <div class="modal-overlay" id="inviteModal">
       <div class="modal modal-sm">
         <div class="modal-header">
