@@ -966,59 +966,49 @@ body {
   color: var(--primary);
   font-weight: 600;
 }
-/* Кнопка настроек карточки (три точки) */
-.card-title-row {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 4px;
-}
-.card-settings-btn {
-  background: transparent;
-  border: none;
-  color: var(--text-muted);
-  font-size: 20px;
-  font-weight: bold;
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-  opacity: 0.3;
-  transition: opacity 0.15s, color 0.15s;
-}
-.card:hover .card-settings-btn {
-  opacity: 1;
-}
-.card-settings-btn:hover {
-  color: var(--primary);
-}
 
-/* Кнопка настроек подзадачи */
-.card-subtask {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  border-radius: 4px;
-  transition: background 0.1s;
-}
-.card-subtask:hover {
-  background: var(--hover);
-}
-.sub-settings-btn {
+.card-settings {
+  position: absolute;
+  top: 8px;
+  right: 28px;
+  width: 26px;
+  height: 26px;
+  border: none;
   background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 14px;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s;
+}
+.card:hover .card-settings { opacity: 1; }
+.card-settings:hover { background: var(--hover); color: var(--primary); }
+.card.chat-active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+.card-subtask {
+  position: relative;
+}
+.card-sub-settings, .subtask-settings-btn {
+  background: none;
   border: none;
   color: var(--text-muted);
-  font-size: 12px;
   cursor: pointer;
+  font-size: 12px;
   padding: 2px 4px;
-  opacity: 0.3;
-  transition: opacity 0.15s;
-  margin-left: auto;
+  border-radius: 4px;
+  opacity: 0.5;
 }
-.card-subtask:hover .sub-settings-btn {
-  opacity: 1;
+.card-subtask:hover .card-sub-settings,
+.subtask-item:hover .subtask-settings-btn { opacity: 1; }
+.card-sub-settings:hover, .subtask-settings-btn:hover { color: var(--primary); background: var(--hover); }
+.avatar-stack.mini .av {
+  width: 18px;
+  height: 18px;
+  font-size: 9px;
+  margin-left: -5px;
 }
-.sub-settings-btn:hover {
-  color: var(--primary);
-}
+.card-sub-title { flex: 1; min-width: 0; }
