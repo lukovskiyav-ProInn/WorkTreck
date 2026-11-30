@@ -135,7 +135,7 @@ let state = (typeof USE_SUPABASE !== 'undefined' && USE_SUPABASE)
   ? normalizeState({ company: { id: null, name: 'Моя компания' }, users: [], projects: [], currentProjectId: null, currentBoardId: null, currentUserId: null }) 
   : loadState();
 let searchQuery = '';
-let boardFilter = { assigneeId: '', priority: '', department: '', mine: false };
+let boardFilter = { assigneeId: '', priority: '', department: '', mine: false, overdue: false };
 let currentView = 'board';
 const selectedTaskIds = new Set();
 let activeTimer = null; // { taskId, startedAt }
@@ -735,6 +735,9 @@ function renderBoard() {
     tasks = tasks.filter(t => canViewTask(t));
     if (boardFilter.mine) {
       tasks = tasks.filter(t => getTaskAssigneeIds(t).includes(state.currentUserId));
+    }
+    if (boardFilter.overdue) {
+      tasks = tasks.filter(t => isOverdueDate(t.deadline));
     }
     if (boardFilter.assigneeId) {
       tasks = tasks.filter(t => getTaskAssigneeIds(t).includes(boardFilter.assigneeId));
@@ -1656,7 +1659,8 @@ document.getElementById('taskModal').addEventListener('click', e => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
-    if (document.getElementById('subtaskModal')?.classList.contains('open')) closeSubtaskEditor();
+    if (document.getElementById('appearanceModal')?.classList.contains('open')) closeAppearanceModal();
+    else if (document.getElementById('subtaskModal')?.classList.contains('open')) closeSubtaskEditor();
     else if (document.getElementById('taskModal').classList.contains('open')) closeModal();
     else if (document.getElementById('inviteModal').classList.contains('open')) document.getElementById('inviteModal').classList.remove('open');
     else if (document.getElementById('companyModal')?.classList.contains('open')) closeCompanyModal();
@@ -3017,6 +3021,67 @@ function updateAuthUI() {
   setAuthError(null);
 }
 
+
+// ===================== APPEARANCE =====================
+const APPEARANCE_KEY = 'worktrek-appearance-v1';
+
+function loadAppearance() {
+  try {
+    return JSON.parse(localStorage.getItem(APPEARANCE_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+
+function saveAppearance(cfg) {
+  localStorage.setItem(APPEARANCE_KEY, JSON.stringify(cfg));
+}
+
+function applyAppearance(cfg) {
+  const theme = cfg.theme || 'light';
+  const wall = cfg.wall || 'none';
+  if (theme === 'light') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', theme);
+
+  if (!wall || wall === 'none') {
+    document.documentElement.removeAttribute('data-wall');
+    document.documentElement.style.removeProperty('--custom-wall-image');
+  } else {
+    document.documentElement.setAttribute('data-wall', wall);
+    if (wall === 'custom' && cfg.customWall) {
+      document.documentElement.style.setProperty('--custom-wall-image', 'url("' + cfg.customWall.replace(/"/g, '%22') + '")');
+    } else {
+      document.documentElement.style.removeProperty('--custom-wall-image');
+    }
+  }
+
+  document.querySelectorAll('.theme-opt').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.theme === theme);
+  });
+  document.querySelectorAll('.wall-opt').forEach(btn => {
+    btn.classList.toggle('active', (btn.dataset.wall || 'none') === wall);
+  });
+  const box = document.getElementById('customWallBox');
+  if (box) box.style.display = wall === 'custom' ? 'block' : 'none';
+  const urlInput = document.getElementById('customWallUrl');
+  if (urlInput && cfg.customWall && String(cfg.customWall).startsWith('http')) {
+    urlInput.value = cfg.customWall;
+  }
+}
+
+function openAppearanceModal() {
+  const cfg = loadAppearance();
+  applyAppearance({ theme: cfg.theme || 'light', wall: cfg.wall || 'none' });
+  document.getElementById('appearanceModal')?.classList.add('open');
+}
+
+function closeAppearanceModal() {
+  document.getElementById('appearanceModal')?.classList.remove('open');
+}
+
+// apply on boot early
+try { applyAppearance(loadAppearance()); } catch (_) {}
+
 function setupAuthHandlers() {
   const switchBtn = document.getElementById('authSwitchBtn');
   const submitBtn = document.getElementById('authSubmit');
@@ -3513,9 +3578,11 @@ if (filterPriority) {
 const btnClearFilters = document.getElementById('btnClearFilters');
 if (btnClearFilters) {
   btnClearFilters.addEventListener('click', () => {
-    boardFilter = { assigneeId: '', priority: '', department: '', mine: false };
+    boardFilter = { assigneeId: '', priority: '', department: '', mine: false, overdue: false };
     const bm = document.getElementById('btnFilterMine');
     if (bm) bm.classList.remove('active');
+    const bo = document.getElementById('btnFilterOverdue');
+    if (bo) bo.classList.remove('active');
     searchQuery = '';
     const si = document.getElementById('searchInput');
     if (si) si.value = '';
@@ -3594,6 +3661,133 @@ document.addEventListener('click', (e) => {
   if (wrap && wrap.contains(e.target)) return;
   dd.style.display = 'none';
 });
+
+
+document.getElementById('btnAppearance')?.addEventListener('click', openAppearanceModal);
+document.getElementById('closeAppearanceModal')?.addEventListener('click', closeAppearanceModal);
+document.getElementById('appearanceModal')?.addEventListener('click', (e) => {
+  if (e.target === document.getElementById('appearanceModal')) closeAppearanceModal();
+});
+document.getElementById('themeOptions')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.theme-opt');
+  if (!btn) return;
+  const cfg = loadAppearance();
+  cfg.theme = btn.dataset.theme || 'light';
+  saveAppearance(cfg);
+  applyAppearance(cfg);
+});
+document.getElementById('wallOptions')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.wall-opt');
+  if (!btn) return;
+  const cfg = loadAppearance();
+  cfg.wall = btn.dataset.wall || 'none';
+  saveAppearance(cfg);
+  applyAppearance(cfg);
+});
+
+
+function collectExportRows() {
+  const rows = [];
+  const project = getCurrentProject();
+  const board = getCurrentBoard();
+  for (const col of board.columns || []) {
+    for (const t of col.tasks || []) {
+      if (!canViewTask(t)) continue;
+      const assignees = getTaskAssigneeIds(t).map(id => getUser(id)?.name).filter(Boolean).join('; ');
+      rows.push({
+        project: project?.name || '',
+        board: board?.name || '',
+        column: col.title || '',
+        title: t.title || '',
+        priority: t.priority || 'normal',
+        deadline: t.deadline || '',
+        overdue: isOverdueDate(t.deadline) ? 'да' : '',
+        assignees,
+        stickers: (t.stickers || []).join('; '),
+        subtasksDone: countSubtasks(t.subtasks || []).done,
+        subtasksTotal: countSubtasks(t.subtasks || []).total,
+        description: (t.description || '').replace(/\r?\n/g, ' ')
+      });
+    }
+  }
+  return rows;
+}
+
+function exportBoardToExcel() {
+  const rows = collectExportRows();
+  if (!rows.length) {
+    alert('Нет задач для экспорта');
+    return;
+  }
+  const headers = ['Проект','Доска','Колонка','Задача','Приоритет','Срок','Просрочено','Исполнители','Теги','Подзадачи готово','Подзадач всего','Описание'];
+  const keys = ['project','board','column','title','priority','deadline','overdue','assignees','stickers','subtasksDone','subtasksTotal','description'];
+  const esc = (v) => {
+    const s = String(v ?? '');
+    if (/[;"\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  };
+  const lines = [headers.join(';')];
+  for (const r of rows) {
+    lines.push(keys.map(k => esc(r[k])).join(';'));
+  }
+  // BOM for Excel UTF-8
+  const bom = '\uFEFF';
+  const blob = new Blob([bom + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  const name = (getCurrentBoard()?.name || 'board').replace(/[\\/:*?"<>|]/g, '_') + '.csv';
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  showToast({ title: 'Экспорт', text: 'Файл ' + name + ' (' + rows.length + ' задач)' });
+}
+
+document.getElementById('btnFilterOverdue')?.addEventListener('click', () => {
+  boardFilter.overdue = !boardFilter.overdue;
+  const btn = document.getElementById('btnFilterOverdue');
+  if (btn) btn.classList.toggle('active', boardFilter.overdue);
+  renderBoard();
+});
+
+document.getElementById('btnExportExcel')?.addEventListener('click', exportBoardToExcel);
+
+document.getElementById('btnApplyCustomWall')?.addEventListener('click', () => {
+  const url = (document.getElementById('customWallUrl')?.value || '').trim();
+  if (!url) { alert('Укажите ссылку на изображение'); return; }
+  const cfg = loadAppearance();
+  cfg.wall = 'custom';
+  cfg.customWall = url;
+  saveAppearance(cfg);
+  applyAppearance(cfg);
+});
+
+document.getElementById('customWallFile')?.addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  if (file.size > 2.5 * 1024 * 1024) {
+    alert('Файл больше 2.5 МБ — выберите изображение меньше или используйте ссылку');
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const cfg = loadAppearance();
+    cfg.wall = 'custom';
+    cfg.customWall = reader.result; // data URL
+    saveAppearance(cfg);
+    applyAppearance(cfg);
+  };
+  reader.readAsDataURL(file);
+});
+
+// when choosing "Свои" preset, show box
+document.getElementById('wallOptions')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.wall-opt');
+  if (!btn) return;
+  if (btn.dataset.wall === 'custom') {
+    const box = document.getElementById('customWallBox');
+    if (box) box.style.display = 'block';
+  }
+}, true);
 
 const btnOpenTaskChat = document.getElementById('btnOpenTaskChat');
 if (btnOpenTaskChat) {
