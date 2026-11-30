@@ -9,6 +9,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
 <body>
+  <div id="globalLoader" class="global-loader" style="display:none">
+    <div class="global-loader-card">
+      <div class="spinner"></div>
+      <div id="globalLoaderText">Загрузка…</div>
+    </div>
+  </div>
+  <div id="toastStack" class="toast-stack"></div>
+
 
   <!-- Auth overlay (Supabase mode) -->
   <div class="auth-overlay visible" id="authOverlay">
@@ -106,6 +114,7 @@
               <option value="high">Высокий</option>
               <option value="normal">Обычный</option>
             </select>
+            <button type="button" class="btn-icon-sm filter-mine" id="btnFilterMine" title="Только мои задачи">👤 Мои</button>
             <button type="button" class="btn-icon-sm" id="btnClearFilters" title="Сбросить фильтры">✕</button>
           </div>
           <div class="search-box">
