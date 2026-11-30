@@ -2,7 +2,7 @@
 const STORAGE_KEY = 'yougile-clone-data-v3';
 
 const defaultData = {
-  ccompany: { id: null, name: 'Моя компания' },
+  company: { id: null, name: 'Моя компания' },
   users: [
     { id: 'u1', name: 'Администратор', email: 'admin@company.ru', role: 'owner' },
     { id: 'u2', name: 'Алексей', email: 'alexey@company.ru', role: 'member' },
@@ -121,8 +121,18 @@ const defaultData = {
   currentBoardId: 'b1'
 };
 
+function normalizeState(s) {
+  if (!s || typeof s !== 'object') s = {};
+  if (!s.company || typeof s.company !== 'object') s.company = { id: null, name: 'Моя компания' };
+  if (!Array.isArray(s.users)) s.users = [];
+  if (!Array.isArray(s.projects)) s.projects = [];
+  if (!Array.isArray(s.generalChat)) s.generalChat = [];
+  return s;
+}
+
+
 let state = (typeof USE_SUPABASE !== 'undefined' && USE_SUPABASE) 
-  ? { company: { id: null, name: 'Моя компания' }, users: [], projects: [], currentProjectId: null, currentBoardId: null, currentUserId: null } 
+  ? normalizeState({ company: { id: null, name: 'Моя компания' }, users: [], projects: [], currentProjectId: null, currentBoardId: null, currentUserId: null }) 
   : loadState();
 let searchQuery = '';
 let boardFilter = { assigneeId: '', priority: '', department: '' };
@@ -149,16 +159,15 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      // мягкая валидация: должны быть ключевые поля
-      if (parsed && parsed.company && Array.isArray(parsed.projects) && Array.isArray(parsed.users)) {
-        return parsed;
+      if (parsed && Array.isArray(parsed.projects) && Array.isArray(parsed.users)) {
+        return normalizeState(parsed);
       }
       console.warn('[YouGile] localStorage содержит неполные данные, сброс к демо');
     }
   } catch (e) {
     console.warn('[YouGile] loadState error', e);
   }
-  return structuredClone(defaultData);
+  return normalizeState(structuredClone(defaultData));
 }
 
 function logActivity(task, text) {
@@ -2145,6 +2154,9 @@ async function loadCompanyUsers() {
 
 async function onCloudReady() {
   if (!cloudUser) return;
+  if (!state.company) state.company = { id: null, name: 'Моя компания' };
+  if (!Array.isArray(state.users)) state.users = [];
+  if (!Array.isArray(state.projects)) state.projects = [];
   state.currentUserId = cloudUser.id;
 
   // company_id из invite metadata, если есть
@@ -2737,8 +2749,15 @@ async function handleAuthSubmit() {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) { setAuthError(error.message || 'Неверный email или пароль'); return; }
       cloudUser = data.user;
-      hideAuth();
-      await onCloudReady();
+      try {
+        await onCloudReady();
+        hideAuth();
+      } catch (err) {
+        console.error('[YouGile] onCloudReady after login', err);
+        setAuthError('Вход выполнен, но загрузка данных не удалась: ' + (err.message || err));
+        // всё равно показываем приложение, чтобы не «залипать» на экране входа
+        try { hideAuth(); render(); } catch (_) {}
+      }
     }
   } catch (e) {
     console.error('[YouGile] auth exception', e);
@@ -3195,6 +3214,24 @@ if (chatPanelOverlay) {
   });
 }
 
-setupAuthHandlers();
-initApp();
+try {
+  // ранние заглушки на случай ошибки до привязки обработчиков
+  if (typeof window.__authSubmit !== 'function') {
+    window.__authSubmit = function () { console.warn('[YouGile] auth not ready'); };
+  }
+  if (typeof window.__authSwitch !== 'function') {
+    window.__authSwitch = function () {};
+  }
+  setupAuthHandlers();
+  initApp().catch(function (e) {
+    console.error('[YouGile] initApp failed', e);
+    try {
+      showAuth();
+      setAuthError('Ошибка запуска: ' + (e && e.message ? e.message : e));
+    } catch (_) {}
+  });
+} catch (e) {
+  console.error('[YouGile] boot failed', e);
+  window.__authSubmit = function () { alert('Ошибка загрузки приложения. Обновите страницу (Ctrl+Shift+R).'); };
+}
 })();
