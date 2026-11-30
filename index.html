@@ -112,6 +112,18 @@
             <input type="text" id="searchInput" placeholder="Поиск задач..." />
           </div>
           <button type="button" class="btn" id="btnTimeline" title="Диаграмма задач">📊 Диаграмма</button>
+          <div class="notif-wrap">
+            <button type="button" class="btn-icon-sm notif-bell" id="btnNotifications" title="Уведомления">
+              🔔<span class="notif-badge" id="notifBadge" style="display:none">0</span>
+            </button>
+            <div class="notif-dropdown" id="notifDropdown" style="display:none">
+              <div class="notif-dropdown-head">
+                <strong>Уведомления</strong>
+                <button type="button" class="auth-link-btn" id="btnNotifReadAll">Прочитать все</button>
+              </div>
+              <div class="notif-list" id="notifList"></div>
+            </div>
+          </div>
           <button class="btn primary" id="btnAddTask">+ Задача</button>
         </div>
       </header>
