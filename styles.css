@@ -1118,3 +1118,52 @@ body.chat-open .main {
   color: var(--text-muted);
   font-size: 13px;
 }
+
+.global-loader {
+  position: fixed; inset: 0; z-index: 5000;
+  background: rgba(238,241,246,0.72);
+  display: flex; align-items: center; justify-content: center;
+  backdrop-filter: blur(2px);
+}
+.global-loader-card {
+  background: #fff; border: 1px solid var(--border); border-radius: 14px;
+  padding: 20px 28px; display: flex; align-items: center; gap: 14px;
+  box-shadow: var(--shadow-lg); font-size: 14px; font-weight: 600; color: var(--text);
+}
+.spinner {
+  width: 22px; height: 22px; border: 3px solid #e5e7eb; border-top-color: var(--primary);
+  border-radius: 50%; animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.toast-stack {
+  position: fixed; right: 16px; top: 16px; z-index: 4000;
+  display: flex; flex-direction: column; gap: 8px; max-width: 360px;
+}
+.toast {
+  background: #fff; border: 1px solid var(--border); border-left: 4px solid var(--primary);
+  border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow-lg);
+  font-size: 13px; cursor: pointer; animation: toastIn 0.2s ease;
+}
+.toast.assigned { border-left-color: var(--primary); }
+.toast.comment { border-left-color: #8b5cf6; }
+.toast-title { font-weight: 700; margin-bottom: 2px; }
+.toast-text { color: var(--text-muted); font-size: 12px; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.card.overdue .sticker.deadline,
+.sticker.deadline.overdue {
+  background: #fee2e2 !important;
+  color: #b91c1c !important;
+  font-weight: 700;
+}
+.card.overdue { border-color: #fecaca; }
+.card-title .overdue-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: #dc2626; margin-right: 6px; vertical-align: middle;
+}
+.btn-icon-sm.filter-mine {
+  width: auto; padding: 0 10px; font-size: 12px; font-weight: 600;
+}
+.btn-icon-sm.filter-mine.active {
+  background: var(--primary-soft); color: var(--primary); border-color: var(--primary);
+}
+.myday-item.overdue { border-color: #fecaca; background: #fff7f7; }
