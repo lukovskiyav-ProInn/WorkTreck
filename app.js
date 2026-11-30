@@ -140,6 +140,7 @@ let currentView = 'board';
 const selectedTaskIds = new Set();
 let activeTimer = null; // { taskId, startedAt }
 const TEMPLATES_KEY = 'yougile-task-templates-v1';
+const NOTIF_KEY = 'worktrek-notifications-v1';
 
 const CARD_COLORS = ['', 'blue', 'green', 'orange', 'red', 'purple', 'pink'];
 const COLOR_HEX = { blue:'#3b82f6', green:'#16a34a', orange:'#d97706', red:'#dc2626', purple:'#7c3aed', pink:'#db2777' };
@@ -276,6 +277,7 @@ function render() {
     renderFilters();
     renderBoard();
     renderAssigneeSelect();
+    renderNotificationBell();
 
     const companyName = (state.company && state.company.name) || 'Моя компания';
     const project = getCurrentProject();
@@ -765,6 +767,7 @@ function renderCard(task) {
         <div class="card-subtask ${s.done ? 'done' : ''}" data-sub-id="${s.id}" style="padding-left:${6 + depth * 14}px">
           <input type="checkbox" class="card-sub-check" data-task-id="${task.id}" data-sub-id="${s.id}" ${s.done ? 'checked' : ''} />
           <span class="card-sub-title">${escapeHtml(s.title)}</span>
+          ${s.deadline ? `<span class="sticker deadline sub-deadline">📅 ${formatDate(s.deadline)}</span>` : ''}
           ${subAssignees.length ? `<span class="avatar-stack mini">${subAssignees.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
           <button type="button" class="card-sub-settings" data-task-id="${task.id}" data-sub-id="${s.id}" title="Настройки подзадачи">⚙</button>
         </div>`;
@@ -1043,7 +1046,7 @@ function closeModal() {
       for (const uid of newIds) {
         const user = getUser(uid);
         console.log('[Уведомление] Задача "' + found.task.title + '" назначена на ' + user.name + ' (' + user.email + ')');
-        notifyTask({ type: 'assigned', userId: uid, taskTitle: found.task.title });
+        notifyTask({ type: 'assigned', userId: uid, taskTitle: found.task.title, taskId: found.task.id });
       }
       syncMirrors(found.task);
       logActivity(found.task, 'Задача обновлена');
@@ -1119,6 +1122,7 @@ function renderSubtasks(task) {
       <div class="subtask-item ${s.done ? 'done' : ''}" style="padding-left:${depth * 18}px">
         <input type="checkbox" data-id="${s.id}" ${s.done ? 'checked' : ''} />
         <span style="flex:1">${escapeHtml(s.title)}</span>
+        ${s.deadline ? `<span class="sticker deadline">📅 ${formatDate(s.deadline)}</span>` : ''}
         ${subA.length ? `<span class="avatar-stack mini">${subA.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
         <button type="button" class="subtask-settings-btn" data-sub-id="${s.id}" title="Настройки">⚙</button>
         <button type="button" class="subtask-add-child" data-parent="${s.id}" title="Вложенная">+</button>
@@ -1307,6 +1311,7 @@ function setChatPanelMode(mode) {
   chatPanelMode = mode;
   const overlay = document.getElementById('chatPanelOverlay');
   const mini = document.getElementById('chatMinimized');
+  document.body.classList.toggle('chat-open', mode === 'open');
   if (overlay) {
     if (mode === 'open') overlay.classList.add('open');
     else overlay.classList.remove('open');
@@ -1375,6 +1380,16 @@ function closeTaskChatPanel() {
   clearChatComposer();
   setChatPanelMode('closed');
 }
+
+function onBoardClickWhileChat(e) {
+  if (chatPanelMode !== 'open') return;
+  const panel = document.getElementById('chatPanel');
+  if (panel && panel.contains(e.target)) return;
+  // клик по кнопке открытия чата / карточке — не сворачиваем здесь (откроется заново)
+  if (e.target.closest('.card, #btnOpenTaskChat, #btnGeneralChat, #chatMinimized')) return;
+  minimizeChatPanel();
+}
+document.addEventListener('mousedown', onBoardClickWhileChat, true);
 
 function minimizeChatPanel() {
   if (!chatContext) return;
@@ -1694,7 +1709,7 @@ document.getElementById('btnSendMessage').addEventListener('click', async () => 
     if (id === state.currentUserId) continue;
     const user = getUser(id);
     console.log('[Уведомление] Новый ответ в задаче "' + found.task.title + '" → ' + user.email);
-    notifyTask({ type: 'comment', userId: id, taskTitle: found.task.title, message: text || ('Файл: ' + (msg.file?.name || '')) });
+    notifyTask({ type: 'comment', userId: id, taskTitle: found.task.title, message: text || ('Файл: ' + (msg.file?.name || '')), taskId: found.task.id });
   }
 });
 
@@ -1836,15 +1851,190 @@ document.getElementById('btnReset').addEventListener('click', () => {
 
 
 // ===================== NOTIFICATIONS =====================
-async function notifyTask({ type, userId, taskTitle, message }) {
-  if (!isCloudMode || !supabase || !userId) return;
-  if (userId === state.currentUserId) return;
+
+// ===================== IN-APP NOTIFICATIONS =====================
+function loadAllNotifStore() {
+  try { return JSON.parse(localStorage.getItem(NOTIF_KEY) || '{}'); } catch { return {}; }
+}
+function saveAllNotifStore(store) {
+  try { localStorage.setItem(NOTIF_KEY, JSON.stringify(store)); } catch (e) { console.warn(e); }
+}
+function getUserNotifications(userId) {
+  if (!userId) return [];
+  const store = loadAllNotifStore();
+  return Array.isArray(store[userId]) ? store[userId] : [];
+}
+function setUserNotifications(userId, list) {
+  if (!userId) return;
+  const store = loadAllNotifStore();
+  store[userId] = (list || []).slice(0, 100);
+  saveAllNotifStore(store);
+}
+
+function pushInAppNotification(userId, { type, title, text, taskId }) {
+  if (!userId || userId === state.currentUserId) return;
+  const id = uid();
+  const item = {
+    id,
+    type: type || 'info',
+    title: title || 'Уведомление',
+    text: text || '',
+    taskId: taskId || null,
+    read: false,
+    time: new Date().toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    ts: Date.now()
+  };
+  const list = getUserNotifications(userId);
+  list.unshift(item);
+  setUserNotifications(userId, list);
+  if (userId === state.currentUserId) renderNotificationBell();
+  // облако — чтобы другой сотрудник увидел на своём устройстве
+  if (isCloudMode && supabase) {
+    supabase.from('notifications').upsert({
+      id,
+      user_id: userId,
+      type: item.type,
+      title: item.title,
+      body: item.text,
+      task_id: item.taskId,
+      read: false
+    }, { onConflict: 'id' }).then(({ error }) => {
+      if (error) console.warn('[YouGile] notif upsert', error.message || error);
+    });
+  }
+}
+
+function pushNotifToSelf({ type, title, text, taskId }) {
+  const uid_ = state.currentUserId;
+  if (!uid_) return;
+  const list = getUserNotifications(uid_);
+  list.unshift({
+    id: uid(),
+    type: type || 'info',
+    title: title || 'Уведомление',
+    text: text || '',
+    taskId: taskId || null,
+    read: false,
+    time: new Date().toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    ts: Date.now()
+  });
+  setUserNotifications(uid_, list);
+  renderNotificationBell();
+}
+
+
+async function loadNotificationsFromCloud() {
+  if (!isCloudMode || !supabase || !state.currentUserId) return;
+  try {
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('id, type, title, body, task_id, read, created_at')
+      .eq('user_id', state.currentUserId)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) {
+      console.warn('[YouGile] load notifications', error.message || error);
+      return;
+    }
+    if (!data) return;
+    const mapped = data.map(n => ({
+      id: n.id,
+      type: n.type || 'info',
+      title: n.title || 'Уведомление',
+      text: n.body || '',
+      taskId: n.task_id || null,
+      read: !!n.read,
+      time: n.created_at
+        ? new Date(n.created_at).toLocaleString('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+        : '',
+      ts: n.created_at ? new Date(n.created_at).getTime() : Date.now()
+    }));
+    setUserNotifications(state.currentUserId, mapped);
+    renderNotificationBell();
+  } catch (e) {
+    console.warn('[YouGile] loadNotificationsFromCloud', e);
+  }
+}
+
+function renderNotificationBell() {
+  const badge = document.getElementById('notifBadge');
+  const listEl = document.getElementById('notifList');
+  const list = getUserNotifications(state.currentUserId);
+  const unread = list.filter(n => !n.read).length;
+  if (badge) {
+    if (unread > 0) {
+      badge.style.display = 'block';
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+    } else {
+      badge.style.display = 'none';
+    }
+  }
+  if (!listEl) return;
+  if (!list.length) {
+    listEl.innerHTML = '<div class="notif-empty">Нет уведомлений</div>';
+    return;
+  }
+  listEl.innerHTML = list.map(n => `
+    <div class="notif-item ${n.read ? '' : 'unread'}" data-id="${n.id}" data-task="${n.taskId || ''}">
+      <div class="notif-title">${escapeHtml(n.title)}</div>
+      <div class="notif-text">${escapeHtml(n.text)}</div>
+      <div class="notif-time">${escapeHtml(n.time || '')}</div>
+    </div>
+  `).join('');
+  listEl.querySelectorAll('.notif-item').forEach(el => {
+    el.addEventListener('click', () => {
+      const id = el.dataset.id;
+      const taskId = el.dataset.task;
+      const list2 = getUserNotifications(state.currentUserId);
+      const item = list2.find(x => x.id === id);
+      if (item) item.read = true;
+      setUserNotifications(state.currentUserId, list2);
+      renderNotificationBell();
+      document.getElementById('notifDropdown').style.display = 'none';
+      if (isCloudMode && supabase && id) {
+        supabase.from('notifications').update({ read: true }).eq('id', id).then(() => {});
+      }
+      if (taskId) {
+        openTaskChatPanel(taskId);
+      }
+    });
+  });
+}
+
+function toggleNotifDropdown() {
+  const dd = document.getElementById('notifDropdown');
+  if (!dd) return;
+  const open = dd.style.display !== 'none';
+  dd.style.display = open ? 'none' : 'block';
+  if (!open) renderNotificationBell();
+}
+
+async function notifyTask({ type, userId, taskTitle, message, taskId }) {
+  if (!userId || userId === state.currentUserId) return;
   const user = getUser(userId);
+  const from = getCurrentUser();
+  const titleMap = {
+    assigned: 'Новая задача',
+    comment: 'Комментарий в задаче',
+    update: 'Обновление задачи'
+  };
+  const textMap = {
+    assigned: (from?.name || 'Коллега') + ' назначил(а) вам «' + (taskTitle || 'задачу') + '»',
+    comment: (from?.name || 'Коллега') + ' в «' + (taskTitle || 'задаче') + '»: ' + (message || '').slice(0, 120),
+    update: message || ('Обновлена задача «' + (taskTitle || '') + '»')
+  };
+  pushInAppNotification(userId, {
+    type: type || 'info',
+    title: titleMap[type] || 'Уведомление',
+    text: textMap[type] || (taskTitle || ''),
+    taskId: taskId || null
+  });
+
+  if (!isCloudMode || !supabase) return;
   if (!user?.email) {
     console.warn('[YouGile] notify: нет email у пользователя', userId);
     return;
   }
-  const from = getCurrentUser();
   try {
     const { data, error } = await supabase.functions.invoke('notify-task', {
       body: {
@@ -2015,40 +2205,46 @@ let isCloudMode = false;
 let authMode = 'login';
 let cloudUser = null;
 let supabase = null;
+let cloudReadyLock = false;
+let cloudReadyDone = false;
 
 async function ensureCompany() {
   if (!isCloudMode || !supabase) return;
-  
-  // 1. Проверяем, есть ли у текущего пользователя привязка к компании
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('company_id')
-    .eq('id', state.currentUserId)
-    .single();
-  
-  if (profile && profile.company_id) {
-    // Если есть — просто берем её
-    state.company.id = profile.company_id;
-    return;
+  if (!state.company) state.company = { id: null, name: 'Моя компания' };
+
+  try {
+    const { data: profile, error: pErr } = await supabase
+      .from('profiles')
+      .select('company_id')
+      .eq('id', state.currentUserId)
+      .maybeSingle();
+    if (pErr) console.warn('[YouGile] ensureCompany profile', pErr);
+
+    if (profile && profile.company_id) {
+      state.company.id = profile.company_id;
+      return;
+    }
+
+    const newCompanyId = crypto.randomUUID();
+    const { data: created, error } = await supabase
+      .from('companies')
+      .insert({ id: newCompanyId, name: state.company.name || 'Моя компания' })
+      .select('id, name')
+      .maybeSingle();
+
+    if (error) {
+      console.warn('[YouGile] Ошибка создания компании:', error);
+      // fallback: попробуем найти любую компанию профиля повторно
+      return;
+    }
+    if (created && created.id) {
+      state.company.id = created.id;
+      if (created.name) state.company.name = created.name;
+      await supabase.from('profiles').update({ company_id: created.id }).eq('id', state.currentUserId);
+    }
+  } catch (e) {
+    console.warn('[YouGile] ensureCompany exception', e);
   }
-  
-  // 2. Если нет — создаем новую компанию с настоящим UUID
-  const newCompanyId = crypto.randomUUID(); // Генерируем UUID в браузере
-  const { data: created, error } = await supabase
-    .from('companies')
-    .insert({ id: newCompanyId, name: state.company.name || 'Моя компания' })
-    .select()
-    .single();
-  
-  if (error) {
-    console.warn('[YouGile] Ошибка создания компании:', error);
-    return;
-  }
-  
-  state.company.id = created.id;
-  
-  // 3. Обновляем профиль, привязывая его к новой компании
-  await supabase.from('profiles').update({ company_id: created.id }).eq('id', state.currentUserId);
 }
 
 async function loadFromCloud() {
@@ -2154,68 +2350,114 @@ async function loadCompanyUsers() {
 
 async function onCloudReady() {
   if (!cloudUser) return;
-  if (!state.company) state.company = { id: null, name: 'Моя компания' };
-  if (!Array.isArray(state.users)) state.users = [];
-  if (!Array.isArray(state.projects)) state.projects = [];
-  state.currentUserId = cloudUser.id;
+  if (cloudReadyLock) {
+    console.log('[YouGile] onCloudReady already running, skip');
+    return;
+  }
+  cloudReadyLock = true;
+  try {
+    console.log('[YouGile] onCloudReady start', cloudUser.email);
+    if (!state.company) state.company = { id: null, name: 'Моя компания' };
+    if (!Array.isArray(state.users)) state.users = [];
+    if (!Array.isArray(state.projects)) state.projects = [];
+    state.currentUserId = cloudUser.id;
 
-  // company_id из invite metadata, если есть
-  const metaCompanyId = cloudUser.user_metadata?.company_id || null;
-  if (metaCompanyId && !state.company.id) state.company.id = metaCompanyId;
+    const metaCompanyId = cloudUser.user_metadata?.company_id || null;
+    if (metaCompanyId && !state.company.id) state.company.id = metaCompanyId;
 
-  let { data: profile } = await supabase.from('profiles').select('full_name, role, company_id').eq('id', cloudUser.id).maybeSingle();
-
-  if (profile) {
-    if (profile.company_id) state.company.id = profile.company_id;
-    // если в профиле нет company, но есть в metadata invite — привязываем
-    if (!profile.company_id && metaCompanyId) {
-      await supabase.from('profiles').update({ company_id: metaCompanyId, role: profile.role || 'member' }).eq('id', cloudUser.id);
-      state.company.id = metaCompanyId;
-      profile.company_id = metaCompanyId;
+    let profile = null;
+    try {
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('full_name, role, company_id, position, department')
+        .eq('id', cloudUser.id)
+        .maybeSingle();
+      if (error) console.warn('[YouGile] profile select', error);
+      profile = data;
+    } catch (e) {
+      console.warn('[YouGile] profile select exception', e);
     }
-    const name = profile.full_name || cloudUser.email;
-    const role = profile.role || 'member';
-    const existing = state.users.find(u => u.id === cloudUser.id);
-    if (!existing) state.users.push({ id: cloudUser.id, name, email: cloudUser.email, role });
-    else { existing.name = name; existing.email = cloudUser.email; existing.role = role; }
-  } else {
-    // Новый профиль: owner только если у компании ещё нет пользователей, иначе member
-    let role = 'member';
-    const companyId = state.company.id || metaCompanyId;
-    if (companyId) {
-      const { count } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('company_id', companyId);
-      if (!count || count === 0) role = 'owner';
+
+    if (profile) {
+      if (profile.company_id) state.company.id = profile.company_id;
+      if (!profile.company_id && metaCompanyId) {
+        await supabase.from('profiles').update({
+          company_id: metaCompanyId,
+          role: profile.role || 'member'
+        }).eq('id', cloudUser.id);
+        state.company.id = metaCompanyId;
+        profile.company_id = metaCompanyId;
+      }
+      const name = profile.full_name || cloudUser.email;
+      const role = profile.role || 'member';
+      const existing = state.users.find(u => u.id === cloudUser.id);
+      if (!existing) {
+        state.users.push({
+          id: cloudUser.id,
+          name,
+          email: cloudUser.email,
+          role,
+          position: profile.position || '',
+          department: profile.department || ''
+        });
+      } else {
+        existing.name = name;
+        existing.email = cloudUser.email;
+        existing.role = role;
+      }
     } else {
-      role = 'owner'; // первый пользователь без компании — создаст компанию
+      let role = 'member';
+      const companyId = state.company.id || metaCompanyId;
+      if (companyId) {
+        try {
+          const { count } = await supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('company_id', companyId);
+          if (!count) role = 'owner';
+        } catch (_) {}
+      } else {
+        role = 'owner';
+      }
+      try {
+        await supabase.from('profiles').upsert({
+          id: cloudUser.id,
+          email: cloudUser.email,
+          full_name: cloudUser.user_metadata?.full_name || splitEmail(cloudUser.email),
+          company_id: companyId,
+          role
+        }, { onConflict: 'id' });
+      } catch (e) {
+        console.warn('[YouGile] profile upsert', e);
+      }
+      state.users.push({
+        id: cloudUser.id,
+        name: cloudUser.user_metadata?.full_name || splitEmail(cloudUser.email),
+        email: cloudUser.email,
+        role
+      });
     }
-    const { data: created } = await supabase.from('profiles').insert({
-      id: cloudUser.id,
-      email: cloudUser.email,
-      full_name: cloudUser.user_metadata?.full_name || splitEmail(cloudUser.email),
-      company_id: companyId,
-      role
-    }).select().maybeSingle();
-    if (created && created.company_id) state.company.id = created.company_id;
-    state.users.push({
-      id: cloudUser.id,
-      name: cloudUser.user_metadata?.full_name || splitEmail(cloudUser.email),
-      email: cloudUser.email,
-      role
-    });
-  }
 
-  await ensureCompany();
-  // ensureCompany не должен менять роль на owner
-  await loadCompanyUsers();
-  const loaded = await loadFromCloud();
-  if (!loaded && state.projects && state.projects.length) {
-    // сидим данные только для owner
-    const me = state.users.find(u => u.id === cloudUser.id);
-    if (me && me.role === 'owner') await persistProject(state.projects[0]);
+    await ensureCompany();
+    try { await loadCompanyUsers(); } catch (e) { console.warn('[YouGile] loadCompanyUsers', e); }
+    try {
+      const loaded = await loadFromCloud();
+      if (!loaded && state.projects && state.projects.length) {
+        const me = state.users.find(u => u.id === cloudUser.id);
+        if (me && (me.role === 'owner' || me.role === 'administrator' || me.role === 'admin')) {
+          await persistProject(state.projects[0]);
+        }
+      }
+    } catch (e) {
+      console.warn('[YouGile] loadFromCloud', e);
+    }
+
+    try { processRecurringTasks(); } catch (e) { console.warn(e); }
+    hideAuth();
+    try { render(); } catch (e) { console.error('[YouGile] render after login', e); }
+    try { await loadNotificationsFromCloud(); } catch (e) { console.warn(e); }
+    cloudReadyDone = true;
+    console.log('[YouGile] onCloudReady done');
+  } finally {
+    cloudReadyLock = false;
   }
-  hideAuth();
-  processRecurringTasks();
-  render();
 }
 
 function splitEmail(email) {
@@ -2613,10 +2855,14 @@ async function initApp() {
     console.log('[YouGile] auth event', event);
     if (event === 'SIGNED_IN' && session) {
       cloudUser = session.user;
-      hideAuth();
-      await onCloudReady();
+      if (!cloudReadyDone && !cloudReadyLock) {
+        try { await onCloudReady(); } catch (e) { console.error(e); hideAuth(); }
+      } else {
+        hideAuth();
+      }
     } else if (event === 'SIGNED_OUT') {
       cloudUser = null;
+      cloudReadyDone = false;
       showAuth();
     }
   });
@@ -2720,48 +2966,69 @@ function setupAuthHandlers() {
 
 async function handleAuthSubmit() {
   console.log('[YouGile] auth submit, mode=', authMode);
-  if (!supabase) {
-    supabase = typeof getSupabase === 'function' ? getSupabase() : null;
-  }
-  if (!supabase) {
-    setAuthError('Supabase не подключён. Проверьте интернет и консоль.');
-    return;
-  }
-  const email = document.getElementById('authEmail').value.trim();
-  const password = document.getElementById('authPassword').value;
-  const name = document.getElementById('authName').value.trim();
-  if (!email || !password) { setAuthError('Укажите email и пароль'); return; }
-  if (authMode === 'register' && !name) { setAuthError('Укажите имя'); return; }
+  const submitBtn = document.getElementById('authSubmit');
+  const setBusy = (busy) => {
+    if (!submitBtn) return;
+    submitBtn.disabled = !!busy;
+    submitBtn.textContent = busy ? 'Подождите…' : (authMode === 'register' ? 'Зарегистрироваться' : 'Войти');
+  };
+  setBusy(true);
+  setAuthError(null);
 
   try {
+    if (!supabase) {
+      supabase = typeof getSupabase === 'function' ? getSupabase() : null;
+    }
+    if (!supabase) {
+      setAuthError('Supabase не подключён. Проверьте интернет, откройте сайт по https:// и Console.');
+      return;
+    }
+    const email = (document.getElementById('authEmail')?.value || '').trim();
+    const password = document.getElementById('authPassword')?.value || '';
+    const name = (document.getElementById('authName')?.value || '').trim();
+    if (!email || !password) { setAuthError('Укажите email и пароль'); return; }
+    if (authMode === 'register' && !name) { setAuthError('Укажите имя'); return; }
+    if (password.length < 6) { setAuthError('Пароль не менее 6 символов'); return; }
+
     if (authMode === 'register') {
-      const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name || splitEmail(email) } } });
-      if (error) { setAuthError(error.message || 'Ошибка регистрации'); return; }
-      if (data.session) {
-        // сразу вошли (email-подтверждение отключено)
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { full_name: name || splitEmail(email) } }
+      });
+      if (error) {
+        setAuthError(error.message || 'Ошибка регистрации');
+        return;
+      }
+      if (data.session && data.user) {
         cloudUser = data.user;
         await onCloudReady();
       } else {
-        // требуется подтверждение почты — не пытаемся грузить данные
-        setAuthError('Проверьте почту — письмо с подтверждением отправлено на ' + email);
+        setAuthError('Аккаунт создан. Подтвердите email по письму, затем войдите. Если письмо не пришло — проверьте «Спам» или отключите Confirm email в Supabase → Auth → Providers.');
+        authMode = 'login';
+        updateAuthUI();
       }
     } else {
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) { setAuthError(error.message || 'Неверный email или пароль'); return; }
-      cloudUser = data.user;
-      try {
-        await onCloudReady();
-        hideAuth();
-      } catch (err) {
-        console.error('[YouGile] onCloudReady after login', err);
-        setAuthError('Вход выполнен, но загрузка данных не удалась: ' + (err.message || err));
-        // всё равно показываем приложение, чтобы не «залипать» на экране входа
-        try { hideAuth(); render(); } catch (_) {}
+      if (error) {
+        const msg = error.message || 'Неверный email или пароль';
+        if (/confirm|verified|email not confirmed/i.test(msg)) {
+          setAuthError('Email не подтверждён. Откройте письмо или отключите Confirm email в Supabase Auth.');
+        } else if (/invalid/i.test(msg)) {
+          setAuthError('Неверный email или пароль');
+        } else {
+          setAuthError(msg);
+        }
+        return;
       }
+      cloudUser = data.user;
+      await onCloudReady();
     }
   } catch (e) {
     console.error('[YouGile] auth exception', e);
-    setAuthError('Сетевая ошибка. Проверьте соединение и консоль.');
+    setAuthError('Ошибка входа: ' + (e && e.message ? e.message : e));
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -2942,7 +3209,7 @@ document.getElementById('btnMassApply')?.addEventListener('click', async () => {
       if (!ids.includes(asg)) {
         ids.push(asg);
         setTaskAssignees(found.task, ids);
-        notifyTask({ type: 'assigned', userId: asg, taskTitle: found.task.title });
+        notifyTask({ type: 'assigned', userId: asg, taskTitle: found.task.title, taskId: found.task.id });
       }
     }
     if (pri) found.task.priority = pri;
@@ -3194,6 +3461,28 @@ document.getElementById('btnSaveSubtask')?.addEventListener('click', saveSubtask
 document.getElementById('closeSubtaskModal')?.addEventListener('click', closeSubtaskEditor);
 document.getElementById('subtaskModal')?.addEventListener('click', (e) => {
   if (e.target === document.getElementById('subtaskModal')) closeSubtaskEditor();
+});
+
+
+document.getElementById('btnNotifications')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleNotifDropdown();
+});
+document.getElementById('btnNotifReadAll')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const list = getUserNotifications(state.currentUserId).map(n => ({ ...n, read: true }));
+  setUserNotifications(state.currentUserId, list);
+  renderNotificationBell();
+  if (isCloudMode && supabase && state.currentUserId) {
+    supabase.from('notifications').update({ read: true }).eq('user_id', state.currentUserId).eq('read', false).then(() => {});
+  }
+});
+document.addEventListener('click', (e) => {
+  const wrap = document.querySelector('.notif-wrap');
+  const dd = document.getElementById('notifDropdown');
+  if (!dd || dd.style.display === 'none') return;
+  if (wrap && wrap.contains(e.target)) return;
+  dd.style.display = 'none';
 });
 
 const btnOpenTaskChat = document.getElementById('btnOpenTaskChat');
