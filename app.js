@@ -142,6 +142,30 @@ let activeTimer = null; // { taskId, startedAt }
 const TEMPLATES_KEY = 'yougile-task-templates-v1';
 const NOTIF_KEY = 'worktrek-notifications-v1';
 
+// ===================== ИКОНКИ =====================
+const svgIcon = (body) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ICONS = {
+  calendar: svgIcon('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
+  clip: svgIcon('<path d="M21 11.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9"/>'),
+  chat: svgIcon('<path d="M21 12a8 8 0 01-11.5 7.2L4 20l1-4.4A8 8 0 1121 12z"/>'),
+  gear: svgIcon('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 010-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 014 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/>'),
+  pencil: svgIcon('<path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16v4z"/><path d="M14 6l4 4"/>'),
+  folder: svgIcon('<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>'),
+  save: svgIcon('<path d="M5 3h11l3 3v13a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/>'),
+  trash: svgIcon('<path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/>'),
+  check: svgIcon('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  play: svgIcon('<path d="M7 5l12 7-12 7V5z"/>'),
+  stop: svgIcon('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
+  chevron: svgIcon('<path d="M9 6l6 6-6 6"/>'),
+  left: svgIcon('<path d="M15 6l-6 6 6 6"/>'),
+  right: svgIcon('<path d="M9 6l6 6-6 6"/>'),
+  close: svgIcon('<path d="M6 6l12 12M18 6L6 18"/>'),
+  image: svgIcon('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>'),
+  file: svgIcon('<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5z"/><path d="M14 3v5h5"/>'),
+  table: svgIcon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>'),
+  archive: svgIcon('<rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 002 2h10a2 2 0 002-2V9M10 13h4"/>')
+};
+
 const CARD_COLORS = ['', 'blue', 'green', 'orange', 'red', 'purple', 'pink'];
 const COLOR_HEX = { blue:'#3b82f6', green:'#16a34a', orange:'#d97706', red:'#dc2626', purple:'#7c3aed', pink:'#db2777' };
 
@@ -225,21 +249,6 @@ function hideLoader() {
   if (el) el.style.display = 'none';
 }
 
-function showToast({ title, text, type, taskId }) {
-  const stack = document.getElementById('toastStack');
-  if (!stack) return;
-  const el = document.createElement('div');
-  el.className = 'toast ' + (type || '');
-  el.innerHTML = `<div class="toast-title">${escapeHtml(title || 'Уведомление')}</div>
-    <div class="toast-text">${escapeHtml(text || '')}</div>`;
-  el.addEventListener('click', () => {
-    el.remove();
-    if (taskId) openTaskChatPanel(taskId);
-  });
-  stack.appendChild(el);
-  setTimeout(() => { el.remove(); }, 6000);
-}
-
 function playNotifySound() {
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -270,7 +279,14 @@ function saveState() {
 }
 
 function uid() {
-  return crypto.randomUUID();
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  // Запасной вариант для HTTP (небезопасный контекст)
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+    var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  });
 }
 
 function getUser(id) {
@@ -311,16 +327,31 @@ function formatSize(bytes) {
 }
 
 function fileIcon(name) {
-  const ext = (name || '').split('.').pop().toLowerCase();
-  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(ext)) return '🖼';
-  if (['pdf'].includes(ext)) return '📄';
-  if (['doc', 'docx'].includes(ext)) return '📝';
-  if (['xls', 'xlsx'].includes(ext)) return '📊';
-  if (['zip', 'rar', '7z'].includes(ext)) return '📦';
-  return '📎';
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'heic'].includes(ext)) return ICONS.image;
+  if (['xls', 'xlsx', 'csv', 'numbers'].includes(ext)) return ICONS.table;
+  if (['zip', 'rar', '7z'].includes(ext)) return ICONS.archive;
+  if (['pdf', 'doc', 'docx', 'txt', 'pages'].includes(ext)) return ICONS.file;
+  return ICONS.clip;
 }
 
-(function () {// ===================== RENDER =====================
+(function () {
+function showToast({ title, text, type, taskId }) {
+  const stack = document.getElementById('toastStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type || '');
+  el.innerHTML = `<div class="toast-title">${escapeHtml(title || 'Уведомление')}</div>
+    <div class="toast-text">${escapeHtml(text || '')}</div>`;
+  el.addEventListener('click', () => {
+    el.remove();
+    if (taskId) openTaskChatPanel(taskId);
+  });
+  stack.appendChild(el);
+  setTimeout(() => { el.remove(); }, 6000);
+}
+
+// ===================== RENDER =====================
 function render() {
   try {
     renderProjects();
@@ -406,9 +437,9 @@ function renderProjects() {
   dedupeProjects();
   list.innerHTML = (state.projects || []).map(p => `
     <div class="project-item ${p.id === state.currentProjectId ? 'active' : ''}" data-id="${p.id}">
-      <span class="proj-name">📁 ${escapeHtml(p.name)}</span>
+      <span class="proj-name">${ICONS.folder}<span>${escapeHtml(p.name)}</span></span>
       <span class="proj-actions">
-        <button type="button" class="proj-rename" data-id="${p.id}" title="Переименовать">✎</button>
+        <button type="button" class="proj-rename" data-id="${p.id}" title="Переименовать" aria-label="Переименовать">${ICONS.pencil}</button>
         <button type="button" class="proj-delete danger" data-id="${p.id}" title="Удалить">×</button>
       </span>
     </div>
@@ -578,7 +609,7 @@ function renderUsers() {
     const canEditRole = canManageUsers() && u.id !== state.currentUserId && u.role !== 'owner';
     return `
       <div class="user-item" data-id="${u.id}">
-        <div class="u-avatar">${(u.name || '?')[0].toUpperCase()}</div>
+        <div class="u-avatar">${escapeHtml((u.name || '?')[0].toUpperCase())}</div>
         <div class="u-info">
           <div class="u-name">${escapeHtml(u.name)}</div>
           <div class="u-email">${escapeHtml(u.email)}</div>
@@ -756,14 +787,17 @@ function renderBoard() {
     }
     return `
       <div class="column" data-col-id="${col.id}">
-        <div class="column-header">
+        <div class="column-header" draggable="true" data-col-drag="${col.id}" title="Перетащите, чтобы переместить колонку">
           <div class="column-header-left">
+            <span class="col-drag-handle" aria-hidden="true">⋮⋮</span>
             <span class="column-title" data-col-id="${col.id}">${escapeHtml(col.title)}</span>
             <span class="column-count">${tasks.length}</span>
           </div>
           <div class="column-actions">
-            <button class="col-btn" data-action="rename" data-col-id="${col.id}" title="Переименовать">✎</button>
-            <button class="col-btn danger" data-action="delete" data-col-id="${col.id}" title="Удалить колонку">×</button>
+            <button class="col-btn" data-action="move-left" data-col-id="${col.id}" title="Влево" aria-label="Влево">${ICONS.left}</button>
+            <button class="col-btn" data-action="move-right" data-col-id="${col.id}" title="Вправо" aria-label="Вправо">${ICONS.right}</button>
+            <button class="col-btn" data-action="rename" data-col-id="${col.id}" title="Переименовать" aria-label="Переименовать">${ICONS.pencil}</button>
+            <button class="col-btn danger" data-action="delete" data-col-id="${col.id}" title="Удалить колонку" aria-label="Удалить колонку">${ICONS.close}</button>
           </div>
         </div>
         <div class="column-cards" data-col-id="${col.id}">
@@ -777,7 +811,11 @@ function renderBoard() {
     btn.addEventListener('click', e => {
       e.stopPropagation();
       const colId = btn.dataset.colId;
-      if (btn.dataset.action === 'rename') {
+      if (btn.dataset.action === 'move-left') {
+        moveColumn(colId, -1);
+      } else if (btn.dataset.action === 'move-right') {
+        moveColumn(colId, 1);
+      } else if (btn.dataset.action === 'rename') {
         const col = getCurrentBoard().columns.find(c => c.id === colId);
         if (!col) return;
         const name = prompt('Новое название колонки:', col.title);
@@ -810,7 +848,7 @@ function renderCard(task) {
   const msgCount = (task.messages || []).length;
   const stickers = task.stickers || [];
   const priorityClass = task.priority === 'urgent' ? 'priority-urgent' : task.priority === 'high' ? 'priority-high' : '';
-  const priorityLabel = task.priority === 'urgent' ? '🔥 Срочно' : task.priority === 'high' ? '⚡ Важно' : '';
+  const priorityLabel = task.priority === 'urgent' ? 'Срочно' : task.priority === 'high' ? 'Важно' : '';
   const expanded = expandedSubtasks.has(task.id);
   const selected = selectedTaskIds.has(task.id);
   const colorClass = task.color ? 'color-' + task.color : '';
@@ -826,9 +864,9 @@ function renderCard(task) {
         <div class="card-subtask ${s.done ? 'done' : ''}" data-sub-id="${s.id}" style="padding-left:${6 + depth * 14}px">
           <input type="checkbox" class="card-sub-check" data-task-id="${task.id}" data-sub-id="${s.id}" ${s.done ? 'checked' : ''} />
           <span class="card-sub-title">${escapeHtml(s.title)}</span>
-          ${s.deadline ? `<span class="sticker deadline sub-deadline ${isOverdueDate(s.deadline) ? 'overdue' : ''}">📅 ${formatDate(s.deadline)}</span>` : ''}
+          ${s.deadline ? `<span class="sticker deadline sub-deadline ${isOverdueDate(s.deadline) ? 'overdue' : ''}">${ICONS.calendar}${formatDate(s.deadline)}</span>` : ''}
           ${subAssignees.length ? `<span class="avatar-stack mini">${subAssignees.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
-          <button type="button" class="card-sub-settings" data-task-id="${task.id}" data-sub-id="${s.id}" title="Настройки подзадачи">⚙</button>
+          <button type="button" class="card-sub-settings" data-task-id="${task.id}" data-sub-id="${s.id}" title="Настройки подзадачи" aria-label="Настройки подзадачи">${ICONS.gear}</button>
         </div>`;
       }).join('')}
     </div>` : '';
@@ -836,21 +874,21 @@ function renderCard(task) {
   return `
     <div class="card ${expanded ? 'has-open-subs' : ''} ${selected ? 'selected' : ''} ${colorClass} ${chatActive ? 'chat-active' : ''} ${overdue ? 'overdue' : ''}" draggable="true" data-task-id="${task.id}">
       <input type="checkbox" class="card-check" data-select-task="${task.id}" ${selected ? 'checked' : ''} title="Выбрать" />
-      <button type="button" class="card-settings" data-open-task="${task.id}" title="Настройки задачи">⚙</button>
+      <button type="button" class="card-settings" data-open-task="${task.id}" title="Настройки задачи" aria-label="Настройки задачи">${ICONS.gear}</button>
       <div class="card-main">
         <div class="card-title">${overdue ? '<span class="overdue-dot" title="Просрочено"></span>' : ''}${escapeHtml(task.title)}</div>
         <div class="card-meta">
           ${assignees.length ? `<span class="avatar-stack">${assignees.slice(0,4).map(a => avatarHtml(a)).join('')}${assignees.length > 4 ? `<span class="sticker">+${assignees.length-4}</span>` : ''}</span>` : ''}
-          ${task.deadline ? `<span class="sticker deadline ${overdue ? 'overdue' : ''}">📅 ${formatDate(task.deadline)}${overdue ? ' · просрочено' : ''}</span>` : ''}
+          ${task.deadline ? `<span class="sticker deadline ${overdue ? 'overdue' : ''}">${ICONS.calendar}${formatDate(task.deadline)}${overdue ? ' · просрочено' : ''}</span>` : ''}
           ${priorityLabel ? `<span class="sticker ${priorityClass}">${priorityLabel}</span>` : ''}
           ${stickers.map(t => `<span class="sticker" style="background:var(--primary-soft);color:var(--primary)">${escapeHtml(t)}</span>`).join('')}
-          ${filesCount ? `<span class="sticker">📎 ${filesCount}</span>` : ''}
-          ${msgCount ? `<span class="sticker">💬 ${msgCount}</span>` : ''}
+          ${filesCount ? `<span class="sticker">${ICONS.clip}${filesCount}</span>` : ''}
+          ${msgCount ? `<span class="sticker">${ICONS.chat}${msgCount}</span>` : ''}
         </div>
         ${total ? `
           <div class="card-sub-bar">
             <button type="button" class="subtasks-toggle" data-toggle-subs="${task.id}" title="Подзадачи">
-              <span class="chevron ${expanded ? 'open' : ''}">▶</span>
+              <span class="chevron ${expanded ? 'open' : ''}">${ICONS.chevron}</span>
               <span>${done}/${total} подзадач</span>
             </button>
             <div class="progress-bar"><div class="progress-fill" style="width:${progress}%"></div></div>
@@ -866,10 +904,9 @@ function formatDate(iso) {
   return new Date(iso).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
 }
 
+const HTML_ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text || '';
-  return div.innerHTML;
+  return String(text == null ? '' : text).replace(/[&<>"']/g, ch => HTML_ESC[ch]);
 }
 
 function avatarColor(seed) {
@@ -889,6 +926,7 @@ function avatarHtml(user, sizeClass) {
 
 
 let draggedTaskId = null;
+let draggedColumnId = null;
 
 function setupDragAndDrop() {
   document.querySelectorAll('.card').forEach(card => {
@@ -959,16 +997,109 @@ function setupDragAndDrop() {
     });
   });
   document.querySelectorAll('.column-cards').forEach(zone => {
-    zone.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; zone.classList.add('drag-over'); });
+    zone.addEventListener('dragover', e => {
+      if (draggedColumnId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      zone.classList.add('drag-over');
+    });
     zone.addEventListener('dragleave', () => zone.classList.remove('drag-over'));
     zone.addEventListener('drop', e => {
       e.preventDefault();
       zone.classList.remove('drag-over');
+      if (draggedColumnId) return;
       if (!draggedTaskId) return;
       moveTask(draggedTaskId, zone.dataset.colId);
     });
   });
+
+  // Перемещение колонок
+  document.querySelectorAll('.column-header[data-col-drag]').forEach(header => {
+    header.addEventListener('dragstart', e => {
+      if (e.target.closest('.col-btn, .column-title')) {
+        // title dblclick / buttons — не начинаем drag колонки с кнопки
+        if (e.target.closest('.col-btn')) {
+          e.preventDefault();
+          return;
+        }
+      }
+      draggedColumnId = header.dataset.colDrag;
+      draggedTaskId = null;
+      header.closest('.column')?.classList.add('col-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', draggedColumnId);
+    });
+    header.addEventListener('dragend', () => {
+      document.querySelectorAll('.column').forEach(c => {
+        c.classList.remove('col-dragging', 'col-drop-target');
+      });
+      draggedColumnId = null;
+    });
+  });
+
+  document.querySelectorAll('.column').forEach(colEl => {
+    colEl.addEventListener('dragover', e => {
+      if (!draggedColumnId) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.column').forEach(c => c.classList.remove('col-drop-target'));
+      if (colEl.dataset.colId !== draggedColumnId) colEl.classList.add('col-drop-target');
+    });
+    colEl.addEventListener('dragleave', () => colEl.classList.remove('col-drop-target'));
+    colEl.addEventListener('drop', e => {
+      if (!draggedColumnId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      colEl.classList.remove('col-drop-target');
+      const targetId = colEl.dataset.colId;
+      if (!targetId || targetId === draggedColumnId) return;
+      reorderColumn(draggedColumnId, targetId);
+      draggedColumnId = null;
+    });
+  });
 }
+
+function moveColumn(colId, delta) {
+  const board = getCurrentBoard();
+  if (!board?.columns) return;
+  const idx = board.columns.findIndex(c => c.id === colId);
+  if (idx < 0) return;
+  const next = idx + delta;
+  if (next < 0 || next >= board.columns.length) return;
+  const [col] = board.columns.splice(idx, 1);
+  board.columns.splice(next, 0, col);
+  saveState();
+  renderBoard();
+  persistColumnOrder(board);
+}
+
+function reorderColumn(fromId, toId) {
+  const board = getCurrentBoard();
+  if (!board?.columns) return;
+  const from = board.columns.findIndex(c => c.id === fromId);
+  const to = board.columns.findIndex(c => c.id === toId);
+  if (from < 0 || to < 0 || from === to) return;
+  const [col] = board.columns.splice(from, 1);
+  board.columns.splice(to, 0, col);
+  saveState();
+  renderBoard();
+  persistColumnOrder(board);
+}
+
+async function persistColumnOrder(board) {
+  if (!board?.columns) return;
+  if (isCloudMode && supabase) {
+    try {
+      const rows = board.columns.map((col, i) => ({ id: col.id, board_id: board.id, title: col.title, position: i }));
+      const { error } = await supabase.from('columns').upsert(rows, { onConflict: 'id' });
+      if (error) console.warn('[YouGile] persistColumnOrder', error);
+    } catch (e) {
+      console.warn('[YouGile] persistColumnOrder', e);
+    }
+  }
+  saveState();
+}
+
 
 function moveTask(taskId, targetColId) {
   const found = findTask(taskId);
@@ -1181,9 +1312,9 @@ function renderSubtasks(task) {
       <div class="subtask-item ${s.done ? 'done' : ''}" style="padding-left:${depth * 18}px">
         <input type="checkbox" data-id="${s.id}" ${s.done ? 'checked' : ''} />
         <span style="flex:1">${escapeHtml(s.title)}</span>
-        ${s.deadline ? `<span class="sticker deadline">📅 ${formatDate(s.deadline)}</span>` : ''}
+        ${s.deadline ? `<span class="sticker deadline">${ICONS.calendar}${formatDate(s.deadline)}</span>` : ''}
         ${subA.length ? `<span class="avatar-stack mini">${subA.slice(0,3).map(a => avatarHtml(a)).join('')}</span>` : ''}
-        <button type="button" class="subtask-settings-btn" data-sub-id="${s.id}" title="Настройки">⚙</button>
+        <button type="button" class="subtask-settings-btn" data-sub-id="${s.id}" title="Настройки" aria-label="Настройки">${ICONS.gear}</button>
         <button type="button" class="subtask-add-child" data-parent="${s.id}" title="Вложенная">+</button>
       </div>
       ${s.children && s.children.length ? rows(s.children, depth + 1) : ''}
@@ -1288,7 +1419,7 @@ function renderChat(task) {
     }
     let fileHtml = '';
     if (m.file && m.file.name) {
-      fileHtml = `<div class="msg-file" data-msg-file="${m.id}">📎 ${escapeHtml(m.file.name)}${m.file.size ? ' (' + formatSize(m.file.size) + ')' : ''}</div>`;
+      fileHtml = `<div class="msg-file" data-msg-file="${m.id}">${ICONS.clip}${escapeHtml(m.file.name)}${m.file.size ? ' (' + formatSize(m.file.size) + ')' : ''}</div>`;
     }
     const actions = `
       <div class="msg-actions">
@@ -1805,7 +1936,7 @@ function renderCompanyUsers() {
     <tr data-id="${u.id}">
       <td>
         <div style="display:flex;align-items:center;gap:8px">
-          <span class="av" style="width:28px;height:28px;font-size:11px;background:var(--primary)">${(u.name||'?')[0].toUpperCase()}</span>
+          <span class="av" style="width:28px;height:28px;font-size:11px;background:var(--primary)">${escapeHtml((u.name||'?')[0].toUpperCase())}</span>
           <input type="text" class="form-input cu-name" value="${escapeHtml(u.name || '')}" ${canEdit ? '' : 'disabled'} style="min-width:110px" />
         </div>
       </td>
@@ -1821,8 +1952,8 @@ function renderCompanyUsers() {
       </td>
       <td>
         <div class="cu-actions">
-          ${canEdit ? `<button type="button" class="btn-icon-sm cu-save" title="Сохранить">💾</button>` : ''}
-          ${canDelete ? `<button type="button" class="btn-icon-sm cu-del" title="Удалить">🗑</button>` : ''}
+          ${canEdit ? `<button type="button" class="btn-icon-sm cu-save" title="Сохранить" aria-label="Сохранить">${ICONS.save}</button>` : ''}
+          ${canDelete ? `<button type="button" class="btn-icon-sm cu-del" title="Удалить" aria-label="Удалить">${ICONS.trash}</button>` : ''}
         </div>
       </td>
     </tr>`;
@@ -1858,8 +1989,8 @@ function renderCompanyUsers() {
           console.warn('[YouGile] update profile org', error);
           alert('Не удалось сохранить: ' + error.message);
         } else {
-          btn.textContent = '✓';
-          setTimeout(() => { btn.textContent = '💾'; }, 800);
+          btn.innerHTML = ICONS.check;
+          setTimeout(() => { btn.innerHTML = ICONS.save; }, 800);
         }
       }
       renderCompanyUsers();
@@ -1887,6 +2018,14 @@ document.getElementById('btnCompanyAddUser')?.addEventListener('click', () => {
   document.getElementById('btnAddUser')?.click();
 });
 
+// Активация кнопки "Сохранить" при вводе названия компании
+const companyNameInput = document.getElementById('companyNameInput');
+const saveCompanyBtn = document.getElementById('btnSaveCompanyName');
+if (companyNameInput && saveCompanyBtn) {
+  companyNameInput.addEventListener('input', () => {
+    saveCompanyBtn.disabled = false; 
+  });
+}
 document.getElementById('btnSaveCompanyName')?.addEventListener('click', async () => {
   const name = document.getElementById('companyNameInput')?.value.trim();
   if (!name) return;
@@ -1900,13 +2039,18 @@ document.getElementById('btnSaveCompanyName')?.addEventListener('click', async (
 });
 
 
-document.getElementById('btnReset').addEventListener('click', () => {
-  if (!confirm('Сбросить все данные и вернуться к демо-проекту?')) return;
-  localStorage.removeItem(STORAGE_KEY);
-  state = structuredClone(defaultData);
-  searchQuery = '';
-  document.getElementById('searchInput').value = '';
-  render();
+document.getElementById('btnLogout')?.addEventListener('click', async () => {
+  if (!confirm('Выйти из аккаунта и сменить пользователя?')) return;
+  
+  if (typeof isCloudMode !== 'undefined' && isCloudMode && supabase) {
+    await supabase.auth.signOut();
+    // Приложение автоматически перезагрузится и покажет экран входа
+  } else {
+    // Локальный режим
+    state.currentUserId = null;
+    saveState();
+    location.reload();
+  }
 });
 
 
@@ -2190,7 +2334,9 @@ async function persistColumn(col, boardId) {
   if (!isCloudMode || !supabase || !col) return;
   try {
     const bid = boardId || getCurrentBoard().id;
-    const { error } = await supabase.from('columns').upsert({ id: col.id, board_id: bid, title: col.title, position: 0 }, { onConflict: 'id' });
+    const board = getCurrentBoard();
+    const pos = board?.columns ? board.columns.findIndex(c => c.id === col.id) : 0;
+    const { error } = await supabase.from('columns').upsert({ id: col.id, board_id: bid, title: col.title, position: pos < 0 ? 0 : pos }, { onConflict: 'id' });
     if (error) console.warn('[YouGile] persist column', error);
     for (const task of col.tasks) await persistTask(task, col.id);
   } catch (e) { console.warn('[YouGile] persistColumn', e); }
@@ -2352,55 +2498,84 @@ async function ensureCompany() {
   }
 }
 
+// Пакетная выборка: один запрос на порцию id вместо запроса на каждую сущность
+async function fetchIn(table, cols, col, ids, orderCol) {
+  if (!ids.length) return [];
+  const CHUNK = 100; // ограничение длины URL у PostgREST
+  const parts = [];
+  for (let i = 0; i < ids.length; i += CHUNK) parts.push(ids.slice(i, i + CHUNK));
+  const results = await Promise.all(parts.map(async part => {
+    const { data, error } = await supabase.from(table).select(cols).in(col, part);
+    if (error) throw error;
+    return data || [];
+  }));
+  const rows = results.flat();
+  if (orderCol) rows.sort((a, b) => (a[orderCol] > b[orderCol] ? 1 : a[orderCol] < b[orderCol] ? -1 : 0));
+  return rows;
+}
+
+function groupBy(rows, key) {
+  const map = new Map();
+  for (const r of rows) {
+    const k = r[key];
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(r);
+  }
+  return map;
+}
+
 async function loadFromCloud() {
   if (!isCloudMode || !supabase) return;
   try {
-    const { data: projects } = await supabase.from('projects').select('id, name').eq('company_id', state.company.id).order('created_at');
+    const { data: projects, error: pErr } = await supabase.from('projects').select('id, name, created_at').eq('company_id', state.company.id).order('created_at');
+    if (pErr) throw pErr;
     if (!projects || !projects.length) return false;
-    state.projects = [];
-    for (const p of projects) {
-      const { data: boards } = await supabase.from('boards').select('id, name').eq('project_id', p.id).order('created_at');
-      p.boards = [];
-      for (const b of boards || []) {
-        const { data: columns } = await supabase.from('columns').select('id, title').eq('board_id', b.id).order('position');
-        b.columns = [];
-        for (const c of columns || []) {
-          const { data: tasks } = await supabase.from('tasks').select('id, title, description, assignee_id, deadline, priority').eq('column_id', c.id).order('position');
-          c.tasks = [];
-          for (const t of tasks || []) {
-            const { data: subtasks } = await supabase.from('subtasks').select('id, title, done').eq('task_id', t.id).order('position');
-            const { data: messages } = await supabase.from('task_messages').select('id, author_id, text, created_at, reply_to, edited_at, file_name, file_size, file_path, file_data').eq('task_id', t.id).order('created_at');
-            const { data: attachments } = await supabase.from('attachments').select('id, name, size, mime_type, storage_path').eq('task_id', t.id).order('created_at');
-            t.subtasks = (subtasks || []).map(s => ({ id: s.id, title: s.title, done: s.done }));
-            t.messages = (messages || []).map(m => ({
-              id: m.id,
-              authorId: m.author_id,
-              text: m.text,
-              time: new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
-              replyToId: m.reply_to || null,
-              edited: !!m.edited_at,
-              file: m.file_name ? { name: m.file_name, size: m.file_size, data: m.file_data, storage_path: m.file_path } : null
-            }));
-            t.attachments = (attachments || []).map(a => ({ id: a.id, name: a.name, size: a.size, type: a.mime_type, storage_path: a.storage_path }));
-            t.assigneeId = t.assignee_id || null;
-            try {
-              const { data: ta } = await supabase.from('task_assignees').select('user_id').eq('task_id', t.id);
-              t.assigneeIds = (ta || []).map(x => x.user_id);
-              if (!t.assigneeIds.length && t.assigneeId) t.assigneeIds = [t.assigneeId];
-            } catch (_) {
-              t.assigneeIds = t.assigneeId ? [t.assigneeId] : [];
-            }
-            c.tasks.push(t);
-          }
-          b.columns.push(c);
-        }
-        p.boards.push(b);
-      }
-      state.projects.push(p);
+
+    const boards = await fetchIn('boards', 'id, name, project_id, created_at', 'project_id', projects.map(p => p.id), 'created_at');
+    const columns = await fetchIn('columns', 'id, title, board_id, position', 'board_id', boards.map(b => b.id), 'position');
+    const tasks = await fetchIn('tasks', 'id, title, description, assignee_id, deadline, priority, column_id, position', 'column_id', columns.map(c => c.id), 'position');
+    const taskIds = tasks.map(t => t.id);
+
+    // подзадачи, сообщения, вложения и исполнители грузятся параллельно
+    const [subtasks, messages, attachments, assignees] = await Promise.all([
+      fetchIn('subtasks', 'id, title, done, task_id, position', 'task_id', taskIds, 'position'),
+      fetchIn('task_messages', 'id, author_id, text, created_at, reply_to, edited_at, file_name, file_size, file_path, file_data, task_id', 'task_id', taskIds, 'created_at'),
+      fetchIn('attachments', 'id, name, size, mime_type, storage_path, task_id, created_at', 'task_id', taskIds, 'created_at'),
+      fetchIn('task_assignees', 'user_id, task_id', 'task_id', taskIds).catch(() => [])
+    ]);
+
+    const subsBy = groupBy(subtasks, 'task_id');
+    const msgsBy = groupBy(messages, 'task_id');
+    const attsBy = groupBy(attachments, 'task_id');
+    const asgBy = groupBy(assignees, 'task_id');
+    const tasksBy = groupBy(tasks, 'column_id');
+    const colsBy = groupBy(columns, 'board_id');
+    const boardsBy = groupBy(boards, 'project_id');
+
+    for (const t of tasks) {
+      t.subtasks = (subsBy.get(t.id) || []).map(s => ({ id: s.id, title: s.title, done: s.done }));
+      t.messages = (msgsBy.get(t.id) || []).map(m => ({
+        id: m.id,
+        authorId: m.author_id,
+        text: m.text,
+        time: new Date(m.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }),
+        replyToId: m.reply_to || null,
+        edited: !!m.edited_at,
+        file: m.file_name ? { name: m.file_name, size: m.file_size, data: m.file_data, storage_path: m.file_path } : null
+      }));
+      t.attachments = (attsBy.get(t.id) || []).map(a => ({ id: a.id, name: a.name, size: a.size, type: a.mime_type, storage_path: a.storage_path }));
+      t.assigneeId = t.assignee_id || null;
+      t.assigneeIds = (asgBy.get(t.id) || []).map(x => x.user_id);
+      if (!t.assigneeIds.length && t.assigneeId) t.assigneeIds = [t.assigneeId];
+      delete t.position; delete t.column_id;
     }
+    for (const c of columns) { c.tasks = tasksBy.get(c.id) || []; delete c.position; delete c.board_id; }
+    for (const b of boards) { b.columns = colsBy.get(b.id) || []; delete b.project_id; delete b.created_at; }
+    for (const p of projects) { p.boards = boardsBy.get(p.id) || []; delete p.created_at; }
+
     // убрать дубликаты по id (на случай повторной загрузки)
     const byId = new Map();
-    for (const p of state.projects) {
+    for (const p of projects) {
       if (p && p.id && !byId.has(p.id)) byId.set(p.id, p);
     }
     state.projects = Array.from(byId.values());
@@ -2580,7 +2755,7 @@ function renderTimeTracking(task) {
   const btn = document.getElementById('btnTimerToggle');
   const disp = document.getElementById('timerDisplay');
   const running = activeTimer && activeTimer.taskId === task.id;
-  if (btn) btn.textContent = running ? '⏹ Стоп' : '▶ Старт';
+  if (btn) btn.innerHTML = (running ? ICONS.stop + 'Стоп' : ICONS.play + 'Старт');
   if (totalEl) totalEl.textContent = 'Всего: ' + formatDuration(taskTimeTotal(task));
   if (log) {
     log.innerHTML = (task.timeEntries || []).slice().reverse().slice(0, 8).map(e => {
@@ -3012,12 +3187,17 @@ function updateAuthUI() {
   const switchText = document.getElementById('authSwitchText');
   const switchBtn = document.getElementById('authSwitchBtn');
   const nameField = document.getElementById('authNameField');
+  const companyField = document.getElementById('authCompanyField'); // Новое поле
+
   if (title) title.textContent = isReg ? 'Регистрация' : 'Вход';
   if (sub) sub.textContent = isReg ? 'Создайте аккаунт для команды' : 'Войдите, чтобы синхронизировать данные команды';
   if (submit) submit.textContent = isReg ? 'Зарегистрироваться' : 'Войти';
   if (switchText) switchText.textContent = isReg ? 'Уже есть аккаунт?' : 'Нет аккаунта?';
   if (switchBtn) switchBtn.textContent = isReg ? 'Войти' : 'Зарегистрироваться';
+  
   if (nameField) nameField.style.display = isReg ? 'block' : 'none';
+  if (companyField) companyField.style.display = isReg ? 'block' : 'none'; // Показываем при регистрации
+  
   setAuthError(null);
 }
 
@@ -3161,21 +3341,30 @@ async function handleAuthSubmit() {
     if (authMode === 'register' && !name) { setAuthError('Укажите имя'); return; }
     if (password.length < 6) { setAuthError('Пароль не менее 6 символов'); return; }
 
-    if (authMode === 'register') {
+        if (authMode === 'register') {
+      const companyId = (document.getElementById('authCompanyId')?.value || '').trim();
+
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: name || splitEmail(email) } }
+        options: { 
+          data: { 
+            full_name: name || splitEmail(email),
+            company_id: companyId || null // Передаем ID компании, если он введен
+          } 
+        }
       });
+
       if (error) {
         setAuthError(error.message || 'Ошибка регистрации');
         return;
       }
+      
       if (data.session && data.user) {
         cloudUser = data.user;
         await onCloudReady();
       } else {
-        setAuthError('Аккаунт создан. Подтвердите email по письму, затем войдите. Если письмо не пришло — проверьте «Спам» или отключите Confirm email в Supabase → Auth → Providers.');
+        setAuthError('Аккаунт создан. Подтвердите email по письму, затем войдите.');
         authMode = 'login';
         updateAuthUI();
       }
@@ -3200,7 +3389,6 @@ async function handleAuthSubmit() {
     setAuthError('Ошибка входа: ' + (e && e.message ? e.message : e));
   } finally {
     setBusy(false);
-    // loader скроется в onCloudReady или останется если ошибка
     if (!cloudReadyDone) hideLoader();
   }
 }
@@ -3608,7 +3796,7 @@ if (chatFileInput) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     if (file.size > 3 * 1024 * 1024) {
-      alert('Файл в чате до 3 МБ');
+      alert('Файл в чате до 100 МБ');
       e.target.value = '';
       return;
     }
@@ -3827,4 +4015,17 @@ try {
   console.error('[YouGile] boot failed', e);
   window.__authSubmit = function () { alert('Ошибка загрузки приложения. Обновите страницу (Ctrl+Shift+R).'); };
 }
-})();
+})();// Активация кнопки "Сохранить" при вводе названия компании
+document.addEventListener('DOMContentLoaded', () => {
+  const companyNameInput = document.getElementById('companyNameInput');
+  const saveBtn = document.getElementById('btnSaveCompanyName');
+  
+  if (companyNameInput && saveBtn) {
+    // Изначально кнопка может быть неактивна (зависит от HTML)
+    // Если она должна быть активна всегда, этот код не нужен. 
+    // Но если она блокируется, этот обработчик её разблокирует.
+    companyNameInput.addEventListener('input', () => {
+      saveBtn.disabled = false;
+    });
+  }
+});
